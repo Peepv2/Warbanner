@@ -547,7 +547,7 @@ public class SquadManager {
             TacticalAI.startAssists(sq, idle, threats, ctx, pace, avgStamina, free.size(), mine.size(), ratio * ContactLine.assistMultiplier(sq), ground);
         for (SoldierEntity s : mine) if (s.assistTarget != null) drive(s, s.slot);
         sq.settled = allSettled;
-        if (sq.regrouping && allSettled && sq.routingN == 0
+        if (sq.regrouping && sq.goal == null && allSettled && sq.routingN == 0
                 && mine.stream().noneMatch(s -> s.tickCount < s.recoverUntil)) {
             sq.regrouping = false;
             sq.pace = sq.regroupPace;
