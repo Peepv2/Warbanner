@@ -1,5 +1,6 @@
 package com.warbanner.battle;
 
+import com.warbanner.WarBanner;
 import com.warbanner.entity.SoldierEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
@@ -29,31 +30,40 @@ final class Rout {
     private Rout() {}
 
     static void flee(ServerLevel level, SoldierEntity s, List<SoldierEntity> threats, Squad sq) {
-        s.combatTarget = null; s.assistTarget = null; s.assistVia = null; s.slot = null;
-        if (s.getTarget() != null) s.setTarget(null);
-
+        s.assistTarget = null; s.assistVia = null; s.slot = null;
         pickGoal(level, s, threats, sq);
 
         double speed = s.tickCount - s.routStart < ADRENALINE_TICKS ? ADRENALINE_SPEED
                 : s.staminaFrac > 0.10f ? SPRINT_SPEED : SPENT_SPEED;
         Vec3 g = s.fleeGoal;
         var nav = s.getNavigation();
+        boolean escaping = false;
         if (g != null) {
             BlockPos tp = BlockPos.containing(g);
             if (nav.getTargetPos() == null || !nav.getTargetPos().equals(tp)
                     || (nav.isDone() && s.tickCount % 10 == 0)) {
-                if (!nav.moveTo(g.x, g.y, g.z, speed)) {
+                if (nav.moveTo(g.x, g.y, g.z, speed)) {
+                    escaping = true;
+                } else {
                     nav.stop();
                     s.fleeGoal = null;
                     s.fleeRepath = s.tickCount + 10;
-                    directFallback(level, s, threats, sq, speed);
+                    escaping = directFallback(level, s, threats, sq, speed);
                 }
             } else {
                 nav.setSpeedModifier(speed);
+                escaping = true;
             }
         } else {
             nav.stop();
-            directFallback(level, s, threats, sq, speed);
+            escaping = directFallback(level, s, threats, sq, speed);
+        }
+
+        if (escaping) {
+            s.combatTarget = null;
+            if (s.getTarget() != null) s.setTarget(null);
+        } else {
+            defendWhenPinned(s, threats);
         }
 
         if (s.getDeltaMovement().horizontalDistanceSqr() > 0.0036) {
@@ -91,8 +101,8 @@ final class Rout {
      * bounding box and the landing surface, then reevaluates on the next tick to avoid walking
      * through walls or over unsupported edges.
      */
-    private static void directFallback(ServerLevel level, SoldierEntity s, List<SoldierEntity> threats, Squad sq,
-                                       double speed) {
+    private static boolean directFallback(ServerLevel level, SoldierEntity s, List<SoldierEntity> threats, Squad sq,
+                                           double speed) {
         Vec3 away = awayDirection(s, threats, sq);
         double probe = 2.5; // cover the full five-tick squad-update interval at sprint speed
         for (double degrees : ANGLES) {
@@ -119,9 +129,41 @@ final class Rout {
 
             s.getNavigation().stop();
             s.getMoveControl().setWantedPosition(s.getX() + dx * 4.0, ground.y, s.getZ() + dz * 4.0, speed);
-            return;
+            return true;
         }
         s.getMoveControl().setWantedPosition(s.getX(), s.getY(), s.getZ(), 0.0);
+        return false;
+    }
+
+    /** A routed man fights back only when terrain and enemy pressure leave him no clear escape lane. */
+    private static void defendWhenPinned(SoldierEntity s, List<SoldierEntity> threats) {
+        double reach = Math.max(s.unit.reach, SoldierEntity.KCC_ATTACK_DISTANCE) + 0.6;
+        double bestDistance = reach * reach;
+        SoldierEntity nearest = null;
+        for (SoldierEntity foe : threats) {
+            if (!foe.isAlive()) continue;
+            double distance = s.distanceToSqr(foe);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                nearest = foe;
+            }
+        }
+        s.combatTarget = nearest;
+        if (nearest == null) {
+            if (s.getTarget() != null) s.setTarget(null);
+            return;
+        }
+        if (WarBanner.kingdomCombat()) {
+            if (s.getTarget() != nearest) s.setTarget(nearest);
+        } else {
+            if (s.getTarget() != null) s.setTarget(null);
+            float yaw = (float) (Mth.atan2(nearest.getZ() - s.getZ(), nearest.getX() - s.getX())
+                    * Mth.RAD_TO_DEG) - 90f;
+            s.setYRot(yaw);
+            s.setYBodyRot(yaw);
+            s.setYHeadRot(yaw);
+            CombatService.tryAttack(s, nearest);
+        }
     }
 
     /** Chooses (and, to avoid constant turning, only occasionally revises) where he is running to. */
