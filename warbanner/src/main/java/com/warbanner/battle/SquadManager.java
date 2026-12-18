@@ -346,7 +346,9 @@ public class SquadManager {
                 if (score > bestScore) { bestScore = score; best = candidate; }
             }
         }
-        return best != null ? best : groundAt(level, sq.centroid.add(away.scale(36.0)));
+        // If every retreat candidate is unsafe, reform where the squad already stands rather than
+        // assigning an unchecked point on a roof, in a wall, or over a drop.
+        return best != null ? best : sq.centroid;
     }
 
     /** Disengage after the squad rallies and give it enough room to reform before it fights again. */
