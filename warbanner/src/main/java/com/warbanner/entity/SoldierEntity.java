@@ -249,7 +249,7 @@ public class SoldierEntity extends PathfinderMob {
     @Override
     public void aiStep() {
         // cancel any path the combat AI set, so a man in the ranks cannot run off after a foe
-        if (!level().isClientSide && slot != null && distanceToSqr(slot) <= 36.0) getNavigation().stop();
+        if (!level().isClientSide && slot != null && distanceToSqr(slot) <= 6.25) getNavigation().stop();
         super.aiStep();
     }
 
@@ -318,9 +318,11 @@ public class SoldierEntity extends PathfinderMob {
                 float y = Mth.approachDegrees(getYRot(), slotYaw, 6f);
                 setYRot(y); setYBodyRot(y); setYHeadRot(y);
             }
-        } else if (d2 <= 36.0) {                       // catching up
-            getNavigation().stop();
-            getMoveControl().setWantedPosition(goalX, slot.y, goalZ, pace.speedMod);
+        } else if (d2 <= 36.0) {                       // use navigation even while catching up; direct steering gets stuck on small terrain
+            BlockPos targetPos = BlockPos.containing(goalX, slot.y, goalZ);
+            BlockPos currentTarget = getNavigation().getTargetPos();
+            if (currentTarget == null || !currentTarget.equals(targetPos) || getNavigation().isDone())
+                getNavigation().moveTo(goalX, slot.y, goalZ, pace.speedMod);
         }                                              // farther: the squad manager's pathfinding drives us
 
         if (limitOn) {
