@@ -208,7 +208,7 @@ public class SoldierEntity extends PathfinderMob {
                 }
             }
         }
-        if (best != null) setPos(best);
+        if (best != null) setPos(best.x, best.y, best.z);
     }
 
     public boolean hasShield() {
