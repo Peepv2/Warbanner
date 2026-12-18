@@ -552,10 +552,11 @@ public class SquadManager {
             TacticalAI.retarget(ctx, s, best);
             if (best == null) idle.add(s);
 
-            double dx = p.x - s.getX(), dz = p.z - s.getZ();
+            double dx = p.x - s.getX(), dy = p.y - s.getY(), dz = p.z - s.getZ();
             // A man actively holding off an immediate pursuer should not keep the entire
             // squad in "regrouping" forever just because he has stepped out of his slot.
-            if (dx * dx + dz * dz > 6.25 && !(sq.regrouping && best != null)) allSettled = false;
+            // Elevation still counts: a man below or above his assigned ground position is not settled.
+            if (dx * dx + dy * dy + dz * dz > 6.25 && !(sq.regrouping && best != null)) allSettled = false;
             drive(s, p);
         }
 
