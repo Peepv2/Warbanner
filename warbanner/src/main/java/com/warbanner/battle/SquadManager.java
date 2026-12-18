@@ -210,8 +210,10 @@ public class SquadManager {
                     cx += a.getX(); cy += a.getY(); cz += a.getZ(); held++;
                 }
                 sq.centroid = new Vec3(cx / held, cy / held, cz / held);
-                if (sq.leader == null || list.stream().noneMatch(a -> a.getUUID().equals(sq.leader)))
-                    sq.leader = list.get(0).getUUID();         // squad leader: first living man, replaced when he falls
+                if (sq.leader == null || list.stream().noneMatch(a -> a.getUUID().equals(sq.leader) && !a.routing)) {
+                    SoldierEntity replacement = list.stream().filter(a -> !a.routing).findFirst().orElse(list.get(0));
+                    sq.leader = replacement.getUUID();         // replace a dead, missing, or routed leader with a man still holding the line
+                }
                 sq.healthPct = maxHp > 0 ? Math.round(100f * hp / maxHp) : 100;
                 sq.morale = list.size() > 0 ? (int) (totalMorale / list.size()) : 0;
             } else {
