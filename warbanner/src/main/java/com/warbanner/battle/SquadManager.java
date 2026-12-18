@@ -282,7 +282,7 @@ public class SquadManager {
             double engageLimit = MARCH_RADIUS + (continuingEngagement ? 6.0 : 0.0);
             if (hasTarget && dist <= engageLimit) {
                 sq.goal = null;
-                advanceLine(sq, mine, tsq, enemies, eff);   // ENGAGE: the whole formation closes, ranks intact
+                advanceLine(level, sq, mine, tsq, enemies, eff);   // ENGAGE: the whole formation closes, ranks intact
             } else {
                 sq.engaged = false;
                 sq.engagedTarget = 0;
@@ -295,7 +295,7 @@ public class SquadManager {
                         sq.goalYaw = (float) (Mth.atan2(-dir.x, dir.z) * Mth.RAD_TO_DEG);
                     }
                 }
-                advanceToGoal(sq, mine, eff);
+                advanceToGoal(level, sq, mine, eff);
             }
             if (sq.goal != null) sq.settled = false;
 
@@ -425,12 +425,12 @@ public class SquadManager {
      * Moves the formation anchor toward its goal at the squad's pace. It waits whenever a quarter of the men are
      * still more than three blocks off their places, so the ranks arrive together instead of strung out.
      */
-    private static void advanceToGoal(Squad sq, List<SoldierEntity> mine, Pace pace) {
+    private static void advanceToGoal(ServerLevel level, Squad sq, List<SoldierEntity> mine, Pace pace) {
         if (sq.goal == null) return;
         double dx = sq.goal.x - sq.anchor.x, dz = sq.goal.z - sq.anchor.z, d = Math.sqrt(dx * dx + dz * dz);
         boolean wantsYaw = !Float.isNaN(sq.goalYaw);
         if (d < 0.35) {                                // arrived: take up the ordered facing, then stand
-            sq.anchor = new Vec3(sq.goal.x, sq.goal.y, sq.goal.z);
+            sq.anchor = groundAt(level, sq.goal);
             if (wantsYaw && Math.abs(Mth.wrapDegrees(sq.goalYaw - sq.yaw)) > 2f) {
                 sq.yaw = Mth.approachDegrees(sq.yaw, sq.goalYaw, turnRate(sq, mine.size(), pace));
                 return;
@@ -449,11 +449,11 @@ public class SquadManager {
         if (lagging > mine.size() * tetherFrac(pace)) return;   // let the ranks close up (a charge barely waits)
 
         double step = Math.min(d, pace.anchorStep * UPDATE_TICKS);
-        sq.anchor = sq.anchor.add(dx / d * step, 0, dz / d * step);
+        sq.anchor = groundAt(level, sq.anchor.add(dx / d * step, 0, dz / d * step));
     }
 
     /** Creeps the front rank forward until it reaches the enemy, keeping the shape. */
-    private static void advanceLine(Squad sq, List<SoldierEntity> mine, Squad tsq, List<SoldierEntity> enemies, Pace pace) {
+    private static void advanceLine(ServerLevel level, Squad sq, List<SoldierEntity> mine, Squad tsq, List<SoldierEntity> enemies, Pace pace) {
         Vec3 to = tsq.anchor.subtract(sq.anchor);
         float wanted = to.horizontalDistanceSqr() > 1 ? (float) (Mth.atan2(-to.x, to.z) * Mth.RAD_TO_DEG) : sq.yaw;
 
@@ -465,7 +465,7 @@ public class SquadManager {
             double front = 0;
             for (SoldierEntity s : mine)
                 front = Math.max(front, (s.getX() - sq.centroid.x) * fx0 + (s.getZ() - sq.centroid.z) * fz0);
-            sq.anchor = sq.centroid.add(fx0 * front, 0, fz0 * front);
+            sq.anchor = groundAt(level, sq.centroid.add(fx0 * front, 0, fz0 * front));
         }
         if (sq.hold || sq.yielding) return;
 
@@ -488,7 +488,7 @@ public class SquadManager {
         if (lagging > mine.size() * tetherFrac(pace)) return;   // wait for the ranks to close up (a charge barely waits)
 
         double move = Mth.clamp(gap - Math.max(1.6, sq.unit.reach * 0.8), 0.0, pace.engageStep);
-        sq.anchor = sq.anchor.add(fx * move, 0, fz * move);
+        sq.anchor = groundAt(level, sq.anchor.add(fx * move, 0, fz * move));
     }
 
     /**
