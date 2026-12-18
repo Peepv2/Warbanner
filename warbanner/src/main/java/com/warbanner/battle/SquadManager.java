@@ -80,7 +80,15 @@ public class SquadManager {
         ServerLevel lvl = server.getLevel(sq.dimension);
         if (lvl == null) return;
         for (UUID u : sq.members) {
-            if (lvl.getEntity(u) instanceof SoldierEntity s) { s.applyUnit(sq.unit, sq.team); kit.apply(s, sq.unit); }
+            if (lvl.getEntity(u) instanceof SoldierEntity s) {
+                float health = s.getHealth(), stamina = s.stamina;
+                int morale = s.morale;
+                s.applyUnit(sq.unit, sq.team);
+                kit.apply(s, sq.unit);
+                s.setHealth(Math.min(health, s.getMaxHealth()));
+                s.stamina = stamina;
+                s.morale = morale;
+            }
         }
     }
 
@@ -193,6 +201,7 @@ public class SquadManager {
 
         // ---- pass 2: engagement decisions and movement
         TacticalAI.Context ctx = TacticalAI.begin(alive.values());
+        ContactLine.update(alive);
         for (Squad sq : SQUADS.values()) {
             List<SoldierEntity> mine = alive.get(sq);
             ServerLevel level = server.getLevel(sq.dimension);
@@ -242,18 +251,21 @@ public class SquadManager {
             Pace eff = resolvePace(sq, mine);
             float avgStamina = sq.staminaPct / 100f;
 
-            double dist = hasTarget ? Math.sqrt(tsq.centroid.subtract(sq.centroid).horizontalDistanceSqr()) : 0;
-            if (hasTarget && dist <= MARCH_RADIUS) {
+            double dist = hasTarget ? Math.sqrt(tsq.anchor.subtract(sq.anchor).horizontalDistanceSqr()) : 0;
+            boolean continuingEngagement = hasTarget && sq.engaged && sq.engagedTarget == tsq.id;
+            double engageLimit = MARCH_RADIUS + (continuingEngagement ? 6.0 : 0.0);
+            if (hasTarget && dist <= engageLimit) {
                 sq.goal = null;
                 advanceLine(sq, mine, tsq, enemies, eff);   // ENGAGE: the whole formation closes, ranks intact
             } else {
                 sq.engaged = false;
+                sq.engagedTarget = 0;
                 if (hasTarget) {                           // MARCH: advance in formation toward the enemy
-                    Vec3 dir = tsq.centroid.subtract(sq.centroid);
+                    Vec3 dir = tsq.anchor.subtract(sq.anchor);
                     double len = Math.sqrt(dir.horizontalDistanceSqr());
                     if (len > 1) {
                         dir = new Vec3(dir.x / len, 0, dir.z / len);
-                        sq.goal = tsq.centroid.subtract(dir.scale(16));
+                        sq.goal = tsq.anchor.subtract(dir.scale(16));
                         sq.yaw = (float) (Mth.atan2(-dir.x, dir.z) * Mth.RAD_TO_DEG);
                         sq.goalYaw = sq.yaw;
                     }
@@ -263,7 +275,7 @@ public class SquadManager {
             if (sq.goal != null) sq.settled = false;
 
             // wheel to face men who are hitting the flank or rear
-            if (!sq.hold && sq.goal == null) {
+            if (!sq.hold && !sq.engaged && sq.goal == null) {
                 float heading = TacticalAI.threatHeading(sq, threats, sq.centroid);
                 if (!Float.isNaN(heading) && Math.abs(Mth.wrapDegrees(heading - sq.yaw)) > 55f)
                     sq.yaw = Mth.approachDegrees(sq.yaw, heading, Math.min(4f, turnRate(sq, mine.size(), eff)));
@@ -343,11 +355,12 @@ public class SquadManager {
 
     /** Creeps the front rank forward until it reaches the enemy, keeping the shape. */
     private static void advanceLine(Squad sq, List<SoldierEntity> mine, Squad tsq, List<SoldierEntity> enemies, Pace pace) {
-        Vec3 to = tsq.centroid.subtract(sq.centroid);
+        Vec3 to = tsq.anchor.subtract(sq.anchor);
         float wanted = to.horizontalDistanceSqr() > 1 ? (float) (Mth.atan2(-to.x, to.z) * Mth.RAD_TO_DEG) : sq.yaw;
 
-        if (!sq.engaged) {                             // first contact: anchor on where the front rank is now
+        if (!sq.engaged || sq.engagedTarget != tsq.id) {  // lock the front's bearing for this engagement
             sq.engaged = true;
+            sq.engagedTarget = tsq.id;
             sq.yaw = wanted;
             double fx0 = -Math.sin(wanted * Mth.DEG_TO_RAD), fz0 = Math.cos(wanted * Mth.DEG_TO_RAD);
             double front = 0;
@@ -355,9 +368,7 @@ public class SquadManager {
                 front = Math.max(front, (s.getX() - sq.centroid.x) * fx0 + (s.getZ() - sq.centroid.z) * fz0);
             sq.anchor = sq.centroid.add(fx0 * front, 0, fz0 * front);
         }
-        boolean inContact = mine.stream().anyMatch(s -> s.combatTarget != null);
-        if (!inContact) sq.yaw = Mth.approachDegrees(sq.yaw, wanted, Math.min(5f, turnRate(sq, mine.size(), pace)));
-        if (sq.hold) return;
+        if (sq.hold || sq.yielding) return;
 
         double yaw = sq.yaw * Mth.DEG_TO_RAD;
         double fx = -Math.sin(yaw), fz = Math.cos(yaw), lx = Math.cos(yaw), lz = Math.sin(yaw);
@@ -370,7 +381,7 @@ public class SquadManager {
             if (Math.abs(ex * lx + ez * lz) <= half && ahead > -1.0) gap = Math.min(gap, ahead);
         }
         if (gap == Double.MAX_VALUE)
-            gap = (tsq.centroid.x - sq.anchor.x) * fx + (tsq.centroid.z - sq.anchor.z) * fz;
+            gap = (tsq.anchor.x - sq.anchor.x) * fx + (tsq.anchor.z - sq.anchor.z) * fz;
 
         // men out on assist missions are not "behind": only the ranks themselves have to be closed up
         long lagging = mine.stream().filter(s -> s.assistTarget == null && s.slot != null
@@ -401,16 +412,14 @@ public class SquadManager {
         List<SoldierEntity> formed = new ArrayList<>(mine);
         formed.removeAll(free);
 
-        // On the march (no contact yet) every man keeps the slot he had, so ranks do not shuffle while the anchor moves.
-        // In contact, or after casualties, slots are handed out by proximity again so the nearest man fills a gap.
-        boolean marching = !sq.engaged;                // out of contact: nobody changes place unless a gap opens
+        // Keep slot ownership stable; a soldier is replaced only when he leaves the formed pool or dies.
         List<Vec3> slots = sq.formation.slots(formed.size(), sq.anchor, sq.yaw, sq.width);
         List<SoldierEntity> pool = new ArrayList<>(formed);
         List<SoldierEntity> idle = new ArrayList<>();
         boolean allSettled = true;
         for (int i = 0; i < slots.size(); i++) {
             Vec3 p = groundAt(level, slots.get(i));
-            SoldierEntity s = takeForSlot(pool, p, i, marching);
+            SoldierEntity s = takeForSlot(pool, p, i);
             if (s == null) break;
             pool.remove(s);
             s.slot = p;
@@ -426,7 +435,7 @@ public class SquadManager {
             drive(s, p);
         }
 
-        TacticalAI.startAssists(sq, idle, threats, ctx, pace, avgStamina, free.size(), mine.size(), ratio, ground);
+        TacticalAI.startAssists(sq, idle, threats, ctx, pace, avgStamina, free.size(), mine.size(), ratio * ContactLine.assistMultiplier(sq), ground);
         for (SoldierEntity s : mine) if (s.assistTarget != null) drive(s, s.slot);
         sq.settled = allSettled;
     }
@@ -441,17 +450,13 @@ public class SquadManager {
             s.getNavigation().moveTo(p.x, p.y, p.z, s.pace.speedMod);
     }
 
-    /** The man nearest the slot, unless last update's holder is almost as close (stops men swapping places). */
-    private static SoldierEntity takeForSlot(List<SoldierEntity> pool, Vec3 p, int index, boolean marching) {
+    /** Keeps a soldier in his assigned slot so proximity changes do not make ranks swap places. */
+    private static SoldierEntity takeForSlot(List<SoldierEntity> pool, Vec3 p, int index) {
         SoldierEntity nearest = nearestTo(pool, p);
         if (nearest == null) return null;
-        if (marching) {                                  // keep last update's holder, however far he has fallen behind
-            for (SoldierEntity s : pool) if (s.slotIndex == index) return s;
-            return nearest;
-        }
-        double nd = nearest.distanceToSqr(p);
-        for (SoldierEntity s : pool)
-            if (s.slotIndex == index && s != nearest && s.distanceToSqr(p) <= nd + 12.0) return s;   // in contact: hold your place unless the other man is clearly nearer
+        // Keep the same soldier in each slot during both marching and contact. Reassign only when its holder
+        // has left the formed pool (assist/rout) or died; proximity-based swaps caused formations to churn and spin.
+        for (SoldierEntity s : pool) if (s.slotIndex == index) return s;
         return nearest;
     }
 
@@ -485,6 +490,6 @@ public class SquadManager {
 
     @SubscribeEvent
     public static void onStopping(ServerStoppingEvent e) {
-        SQUADS.clear(); SOLDIERS.clear(); SELECTION.clear(); nextId = 1;
+        SQUADS.clear(); SOLDIERS.clear(); SELECTION.clear(); ContactLine.clear(); nextId = 1;
     }
 }
