@@ -5,7 +5,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 
@@ -103,9 +102,9 @@ final class Rout {
                 double x = s.getX() + vx * dist, z = s.getZ() + vz * dist;
                 BlockPos bp = BlockPos.containing(x, s.getY(), z);
                 if (!level.hasChunkAt(bp)) continue;
-                int y = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bp).getY();
-                Path p = s.getNavigation().createPath(x, y, z, 1);
-                if (p != null && p.canReach()) { chosen = new Vec3(x, y, z); break outer; }
+                Vec3 ground = SquadManager.groundAt(level, new Vec3(x, s.getY(), z));
+                Path p = s.getNavigation().createPath(ground.x, ground.y, ground.z, 1);
+                if (p != null && p.canReach()) { chosen = ground; break outer; }
             }
         }
         if (chosen == null) {
