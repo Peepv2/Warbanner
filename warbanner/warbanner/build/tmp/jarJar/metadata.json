@@ -1,0 +1,16 @@
+{
+  "jars": [
+    {
+      "identifier": {
+        "group": "",
+        "artifact": "com.warbanner.kingdomcombat"
+      },
+      "version": {
+        "range": "[42beaacdbb239c4ec69648b53e284720]",
+        "artifactVersion": "42beaacdbb239c4ec69648b53e284720"
+      },
+      "path": "META-INF/jarjar/kingdom_combat-1.7.4-module.jar",
+      "isObfuscated": false
+    }
+  ]
+}

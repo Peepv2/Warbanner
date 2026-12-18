@@ -386,7 +386,7 @@ public class SquadManager {
 
         // On the march (no contact yet) every man keeps the slot he had, so ranks do not shuffle while the anchor moves.
         // In contact, or after casualties, slots are handed out by proximity again so the nearest man fills a gap.
-        boolean marching = sq.goal != null && !sq.engaged;
+        boolean marching = !sq.engaged;                // out of contact: nobody changes place unless a gap opens
         List<Vec3> slots = sq.formation.slots(formed.size(), sq.anchor, sq.yaw, sq.width);
         List<SoldierEntity> pool = new ArrayList<>(formed);
         List<SoldierEntity> idle = new ArrayList<>();
@@ -434,7 +434,7 @@ public class SquadManager {
         }
         double nd = nearest.distanceToSqr(p);
         for (SoldierEntity s : pool)
-            if (s.slotIndex == index && s != nearest && s.distanceToSqr(p) <= nd + 4.0) return s;
+            if (s.slotIndex == index && s != nearest && s.distanceToSqr(p) <= nd + 12.0) return s;   // in contact: hold your place unless the other man is clearly nearer
         return nearest;
     }
 

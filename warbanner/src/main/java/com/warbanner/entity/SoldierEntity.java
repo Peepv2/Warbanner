@@ -81,6 +81,7 @@ public class SoldierEntity extends PathfinderMob {
     public boolean underAttack;            // an enemy is hitting this man right now (refreshed each squad update)
     public int slotIndex = -1;             // which formation slot he held last update (keeps ranks stable)
     public LivingEntity assistTarget;      // foe he left the line to help against, null = holding his slot
+    public double assistBearing;           // world-space direction from the foe to his spot (fixed, so he does not orbit a turning foe)
     public double assistAngle;             // where around that foe he stands (0 = in front of the foe, PI = behind)
     public int stareTicks;                 // ticks spent at his post but short of his foe
     public UUID avoidTarget;               // a foe he could not get at; pick someone else for a while
@@ -274,7 +275,10 @@ public class SoldierEntity extends PathfinderMob {
             if (d > 0.05) setDeltaMovement(dx / d * v, getDeltaMovement().y, dz / d * v);
             else setDeltaMovement(0, getDeltaMovement().y, 0);
             if (t != null) face(t);
-            else { setYRot(slotYaw); setYBodyRot(slotYaw); setYHeadRot(slotYaw); }
+            else {                                      // turn to the formation's facing smoothly, never snap
+                float y = Mth.approachDegrees(getYRot(), slotYaw, 12f);
+                setYRot(y); setYBodyRot(y); setYHeadRot(y);
+            }
         } else if (d2 <= 36.0) {                       // catching up
             getNavigation().stop();
             getMoveControl().setWantedPosition(goalX, slot.y, goalZ, pace.speedMod);

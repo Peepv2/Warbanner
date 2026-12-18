@@ -151,6 +151,16 @@ final class TacticalAI {
 
     private static double ringRadius(SoldierEntity s) { return Math.max(1.4, s.unit.reach * 0.8); }
 
+    /**
+     * A spot on the ring round the foe at a fixed WORLD bearing. The ring used to turn with the foe's facing, and a foe
+     * fighting his attacker turns to face him, so a man who wanted "behind him" chased a spot that kept running away:
+     * two men circling each other for ever. The bearing is now picked once (relative to the foe's facing at that
+     * moment) and then stays put.
+     */
+    private static Vec3 ringWorld(SoldierEntity foe, double bearing, double r) {
+        return new Vec3(foe.getX() + Math.cos(bearing) * r, foe.getY(), foe.getZ() + Math.sin(bearing) * r);
+    }
+
     private static Vec3 ringAt(SoldierEntity foe, double angle, double r) {
         double fy = foe.yBodyRot * Mth.DEG_TO_RAD;
         double fx = -Math.sin(fy), fz = Math.cos(fy);
@@ -217,7 +227,7 @@ final class TacticalAI {
             SoldierEntity foe = (SoldierEntity) s.assistTarget;
             if (s.assistVia != null && (s.tickCount > s.assistViaUntil || s.distanceToSqr(s.assistVia) < 6.25))
                 s.assistVia = null;                                  // reached the end of the line (or gave up)
-            Vec3 p = s.assistVia != null ? s.assistVia : ground.apply(ringAt(foe, s.assistAngle, ringRadius(s)));
+            Vec3 p = s.assistVia != null ? s.assistVia : ground.apply(ringWorld(foe, s.assistBearing, ringRadius(s)));
             s.slot = p;
             s.slotYaw = (float) (Mth.atan2(-(foe.getX() - p.x), foe.getZ() - p.z) * Mth.RAD_TO_DEG);
             retarget(ctx, s, foe);
@@ -269,8 +279,10 @@ final class TacticalAI {
             if (best == null) continue;
             s.assistTarget = best;
             s.assistAngle = pickAngle(s, best, ctx);
+            Vec3 pick = ringAt(best, s.assistAngle, ringRadius(s));
+            s.assistBearing = Math.atan2(pick.z - best.getZ(), pick.x - best.getX());     // freeze it in world space
             retarget(ctx, s, best);
-            Vec3 p = ground.apply(ringAt(best, s.assistAngle, ringRadius(s)));
+            Vec3 p = ground.apply(ringWorld(best, s.assistBearing, ringRadius(s)));
             ctx.claims.computeIfAbsent(best.getUUID(), k -> new ArrayList<>()).add(p);
             // when we outnumber them, a man who has to reach the far side of his foe walks round the end of the enemy
             // line instead of pushing through it

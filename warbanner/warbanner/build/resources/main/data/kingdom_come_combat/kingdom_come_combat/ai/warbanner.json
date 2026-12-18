@@ -1,0 +1,50 @@
+{
+  "required_mod": "warbanner",
+  "entities": {
+    "warbanner:soldier": {
+      "min_attack_interval_ticks": [
+        20,
+        30
+      ],
+      "attack_desire_per_half_second": [
+        0.4,
+        0.55
+      ],
+      "block_chance": [
+        0.6,
+        0.8
+      ],
+      "perfect_block_chance": [
+        0.15,
+        0.3
+      ],
+      "combo_level": 1,
+      "combo_plan_chance": 0.1,
+      "dodge_chance": 0.0,
+      "ai_level": 2,
+      "stamina_max": 150.0,
+      "stamina_regen_per_tick": 0.35,
+      "attack_animation_speed": [
+        0.82,
+        0.92
+      ],
+      "attack_startup_slowdown": [
+        0.4,
+        0.52
+      ],
+      "toughness": 4.0,
+      "worn_armor_durability_multiplier": 0.0,
+      "follow_up_attack_chance": [
+        0.35,
+        0.55
+      ],
+      "max_follow_up_attacks": 2,
+      "keep_distance": false,
+      "requires_weapon": true,
+      "combat_enter_distance": 6.0,
+      "attack_distance": 2.2,
+      "approach_distance": 1.6,
+      "exhausted_retreat_distance": 1.6
+    }
+  }
+}

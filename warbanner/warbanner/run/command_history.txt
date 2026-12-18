@@ -1,0 +1,50 @@
+/battle spawn 1 10 wedge spearman
+/battle spawn 0 50 line shieldman
+/battle spawn 1 50 line shieldman
+/time set day
+/weather rain
+/battle spawn 0 20 line pikeman
+/battle spawn 1 20 wedge spearman
+/weather clear
+/gamemode survival
+/gamemode creative
+/battle spawn 0 50 line shieldman
+/time set day
+/battle spawn 1 50 line shieldman
+/battle spawn 0 20 line shieldman
+/gamemode spectator
+/gamemode creative
+/battle spawn 1 50 wedge spearman
+/battle spawn 0 30 line shieldman
+/time set day
+/battle spawn 0 50 line shieldman
+/battle spawn 1 50 line shieldman
+/battle spawn 0 80 line swordsman
+/battle spawn 1 50 line shieldman
+/time set day
+/battle spawn 0 70 line swordsman
+/battle spawn 1 50 line shieldman
+/battle spawn 0 70 line swordsman
+/battle spawn 1 50 line shieldman
+/battle debug
+/battle spawn 0 80 line swordsman
+/battle spawn 1 55 line shieldman
+/battle debug
+/battle spawn 1 30 line
+/battle debug
+/time set day
+/battle debug
+/battle spawn 0 60 line swordsman
+/battle spawn 1 40 line shieldman
+/battle debug
+/battle spawn 0 5 line
+/gamemode survival @a
+/gamemode creative
+/gamemode survival
+/gamemode creative
+/battle spawn 0 60 line shieldman
+/battle spawn 1 40 line swordsman
+/battle spawn 0 60 line swordsman
+/battle spawn 1 40 line shieldman
+/battle spawn 0 50 line shieldman
+/battle spawn 1 50 line shieldman
