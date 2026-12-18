@@ -296,7 +296,7 @@ final class TacticalAI {
             ctx.claims.computeIfAbsent(best.getUUID(), k -> new ArrayList<>()).add(p);
             // when we outnumber them, a man who has to reach the far side of his foe walks round the end of the enemy
             // line instead of pushing through it
-            s.assistVia = edge >= 0.25 ? flankWaypoint(s, best, s.assistAngle, threats, ground) : null;
+            s.assistVia = !sq.hold && edge >= 0.25 ? flankWaypoint(s, best, s.assistAngle, threats, ground) : null;
             s.assistViaUntil = s.tickCount + 200;
             Vec3 goal = s.assistVia != null ? s.assistVia : p;
             s.slot = goal;
