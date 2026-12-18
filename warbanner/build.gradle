@@ -1,4 +1,3 @@
-
 plugins {
     id 'java'
     id 'net.neoforged.moddev' version '2.0.78'
@@ -28,8 +27,9 @@ neoForge {
 }
 
 // Repackage Kingdom Come Combat with a Java module name.
+// The library is stored in the nested warbanner/libs directory.
 def kingdomCombatJar = tasks.register('kingdomCombatJar', Jar) {
-    from(zipTree('libs/kingdom_come_combat-1.7.4.jar'))
+    from(zipTree('warbanner/libs/kingdom_come_combat-1.7.4.jar'))
 
     archiveFileName = 'kingdom_combat-1.7.4-module.jar'
     destinationDirectory = layout.buildDirectory.dir('generated/kingdom-combat')
@@ -45,7 +45,7 @@ def kingdomCombatJar = tasks.register('kingdomCombatJar', Jar) {
 
 dependencies {
     // Original library for development compilation.
-    implementation files('libs/kingdom_come_combat-1.7.4.jar')
+    implementation files('warbanner/libs/kingdom_come_combat-1.7.4.jar')
 
     // Repackaged library for Jar-in-Jar.
     jarJar files(kingdomCombatJar)
