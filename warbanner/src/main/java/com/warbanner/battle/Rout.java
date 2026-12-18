@@ -94,7 +94,7 @@ final class Rout {
     private static void directFallback(ServerLevel level, SoldierEntity s, List<SoldierEntity> threats, Squad sq,
                                        double speed) {
         Vec3 away = awayDirection(s, threats, sq);
-        double probe = 0.8;
+        double probe = 2.5; // cover the full five-tick squad-update interval at sprint speed
         for (double degrees : ANGLES) {
             double angle = degrees * Mth.DEG_TO_RAD;
             double dx = away.x * Math.cos(angle) - away.z * Math.sin(angle);
