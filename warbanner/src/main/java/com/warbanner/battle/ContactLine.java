@@ -39,7 +39,7 @@ final class ContactLine {
                 Squad b = squads.get(j);
                 if (a.team == b.team || a.dimension != b.dimension || a.centroid == null || b.centroid == null) continue;
                 if (!engaging(a, b)) continue;
-                Vec3 delta = b.centroid.subtract(a.centroid);
+                Vec3 delta = b.anchor.subtract(a.anchor);
                 if (delta.horizontalDistanceSqr() > ENGAGE_DISTANCE * ENGAGE_DISTANCE) continue;
 
                 long key = key(a.id, b.id);
