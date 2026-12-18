@@ -42,7 +42,10 @@ final class TacticalAI {
                 if (t == null || !t.isAlive()) continue;
                 c.loads.merge(t.getUUID(), 1, Integer::sum);
                 c.claims.computeIfAbsent(t.getUUID(), k -> new ArrayList<>()).add(s.position());
-                if (s.distanceToSqr(t) <= sq(s.unit.reach + 2.5)) c.pressure.merge(t.getUUID(), 1, Integer::sum);
+                // Pressure belongs to the soldier being attacked, not the enemy he is attacking.
+                if (t instanceof SoldierEntity victim && victim.team != s.team
+                        && s.distanceToSqr(victim) <= sq(s.unit.reach + 2.5))
+                    c.pressure.merge(victim.getUUID(), 1, Integer::sum);
             }
         }
         return c;
