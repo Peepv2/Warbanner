@@ -28,6 +28,7 @@ public class Squad {
     public boolean engaged;      // fighting in formation
     public int engagedTarget;    // enemy squad whose bearing is locked for this engagement
     public boolean yielding;     // losing the contact-line push; do not advance into the enemy
+    public boolean regrouping;  // broken squad has disengaged and is reforming at a safer position
     public boolean hold;         // hold position: never auto-engage, fight only what comes within reach
     public int width;           // soldiers per rank; 0 = formation default
     public UUID owner;          // commanding player (null = ops only)
