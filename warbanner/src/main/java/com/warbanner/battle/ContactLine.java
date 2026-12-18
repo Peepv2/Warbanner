@@ -1,0 +1,143 @@
+package com.warbanner.battle;
+
+import com.warbanner.entity.SoldierEntity;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.*;
+
+/** A shared, stable boundary between two engaged formations. SquadManager calls this once per squad update. */
+final class ContactLine {
+    private static final double OVERLAP = 0.45;
+    private static final double FRONT_BAND = 5.0;
+    private static final double ENGAGE_DISTANCE = 26.0;
+    private static final Map<Long, Line> LINES = new HashMap<>();
+    private static final Map<Integer, Double> ASSIST_MULTIPLIERS = new HashMap<>();
+
+    private ContactLine() {}
+
+    static int active() { return LINES.size(); }
+    static void clear() { LINES.clear(); ASSIST_MULTIPLIERS.clear(); }
+
+    static double assistMultiplier(Squad squad) {
+        return ASSIST_MULTIPLIERS.getOrDefault(squad.id, 1.0);
+    }
+
+    static void update(Map<Squad, List<SoldierEntity>> alive) {
+        for (Map.Entry<Squad, List<SoldierEntity>> entry : alive.entrySet()) {
+            entry.getKey().yielding = false;
+            for (SoldierEntity soldier : entry.getValue()) soldier.limitOn = false;
+        }
+        ASSIST_MULTIPLIERS.clear();
+
+        List<Squad> squads = new ArrayList<>(alive.keySet());
+        squads.sort(Comparator.comparingInt(s -> s.id));
+        Set<Long> seen = new HashSet<>();
+
+        for (int i = 0; i < squads.size(); i++) {
+            Squad a = squads.get(i);
+            for (int j = i + 1; j < squads.size(); j++) {
+                Squad b = squads.get(j);
+                if (a.team == b.team || a.dimension != b.dimension || a.centroid == null || b.centroid == null) continue;
+                if (!engaging(a, b)) continue;
+                Vec3 delta = b.centroid.subtract(a.centroid);
+                if (delta.horizontalDistanceSqr() > ENGAGE_DISTANCE * ENGAGE_DISTANCE) continue;
+
+                long key = key(a.id, b.id);
+                seen.add(key);
+                Line line = LINES.computeIfAbsent(key, ignored -> new Line(delta));
+                Vec3 midpoint = a.anchor.add(b.anchor).scale(0.5);
+                double plane = midpoint.x * line.nx + midpoint.z * line.nz + line.offset;
+
+                double powerA = strength(alive.get(a), plane, line.nx, line.nz);
+                double powerB = strength(alive.get(b), plane, line.nx, line.nz);
+                double total = powerA + powerB;
+                double advantage = total > 1.0e-6 ? (powerA - powerB) / total : 0.0;
+
+                if (a.hold && b.hold) advantage = 0.0;
+                else if (a.hold) advantage = Math.max(0.0, advantage);
+                else if (b.hold) advantage = Math.min(0.0, advantage);
+
+                line.offset += clamp(advantage * 0.08, -0.08, 0.08);
+                plane = midpoint.x * line.nx + midpoint.z * line.nz + line.offset;
+
+                if (advantage > 0.18 && !b.hold) b.yielding = true;
+                if (advantage < -0.18 && !a.hold) a.yielding = true;
+                if (advantage > 0.25) ASSIST_MULTIPLIERS.merge(a.id, 1.5, Math::max);
+                if (advantage < -0.25) ASSIST_MULTIPLIERS.merge(b.id, 1.5, Math::max);
+
+                applyBoundary(alive.get(a), line.nx, line.nz, plane, true);
+                applyBoundary(alive.get(b), line.nx, line.nz, plane, false);
+                shoveLosingFront(alive.get(a), alive.get(b), line.nx, line.nz, plane, advantage);
+            }
+        }
+        LINES.keySet().retainAll(seen);
+    }
+
+    private static boolean engaging(Squad a, Squad b) {
+        return a.attackTarget == b.id || b.attackTarget == a.id || (a.engaged && b.engaged);
+    }
+
+    private static long key(int a, int b) {
+        return ((long) a << 32) | (b & 0xffffffffL);
+    }
+
+    private static double strength(List<SoldierEntity> soldiers, double plane, double nx, double nz) {
+        if (soldiers == null) return 0.0;
+        double power = 0.0;
+        for (SoldierEntity s : soldiers) {
+            if (s.routing || s.assistTarget != null || s.assistVia != null) continue;
+            double projection = s.getX() * nx + s.getZ() * nz;
+            if (Math.abs(projection - plane) > FRONT_BAND) continue;
+            double health = s.getMaxHealth() > 0 ? s.getHealth() / s.getMaxHealth() : 0.0;
+            double stamina = clamp(s.staminaFrac, 0.0, 1.0);
+            double morale = clamp(s.morale / 100.0, 0.0, 1.0);
+            power += 0.55 + stamina * 0.20 + morale * 0.15 + health * 0.10;
+        }
+        return power;
+    }
+
+    private static void applyBoundary(List<SoldierEntity> soldiers, double nx, double nz, double plane, boolean sideA) {
+        if (soldiers == null) return;
+        double dx = sideA ? nx : -nx, dz = sideA ? nz : -nz;
+        double limit = sideA ? plane + OVERLAP : -plane + OVERLAP;
+        for (SoldierEntity s : soldiers) {
+            if (s.routing || s.assistTarget != null || s.assistVia != null) continue;
+            double projection = s.getX() * nx + s.getZ() * nz;
+            if (sideA ? projection < plane - FRONT_BAND : projection > plane + FRONT_BAND) continue;
+            s.limitOn = true;
+            s.limDirX = dx;
+            s.limDirZ = dz;
+            s.limDist = limit;
+        }
+    }
+
+    private static void shoveLosingFront(List<SoldierEntity> sideA, List<SoldierEntity> sideB,
+                                         double nx, double nz, double plane, double advantage) {
+        if (Math.abs(advantage) < 0.10) return;
+        boolean pushB = advantage > 0.0;
+        List<SoldierEntity> losing = pushB ? sideB : sideA;
+        if (losing == null) return;
+        double dx = pushB ? nx : -nx, dz = pushB ? nz : -nz;
+        double impulse = 0.01 + Math.abs(advantage) * 0.035;
+        for (SoldierEntity s : losing) {
+            if (s.routing || s.assistTarget != null || s.combatTarget == null
+                    || s.phase() == CombatState.STAGGERED) continue;
+            double projection = s.getX() * nx + s.getZ() * nz;
+            if (Math.abs(projection - plane) > 1.8) continue;
+            s.setDeltaMovement(s.getDeltaMovement().add(dx * impulse, 0.0, dz * impulse));
+        }
+    }
+
+    private static double clamp(double v, double min, double max) { return Math.max(min, Math.min(max, v)); }
+
+    private static final class Line {
+        final double nx, nz;
+        double offset;
+
+        Line(Vec3 direction) {
+            double length = Math.sqrt(direction.horizontalDistanceSqr());
+            nx = length > 1.0e-4 ? direction.x / length : 1.0;
+            nz = length > 1.0e-4 ? direction.z / length : 0.0;
+        }
+    }
+}
