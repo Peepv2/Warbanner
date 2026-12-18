@@ -148,7 +148,7 @@ final class Morale {
                 if (s.morale <= ROUT_AT && (squadBreaking || hardShock)
                         && (!locked || hardShock)) startRout(s);
             } else if (s.tickCount - s.routStart >= MIN_FLEE_TICKS && s.morale >= RALLY_AT
-                    && (nearestDist(s, threats) > SAFE_DIST || s.morale >= RALLY_AT + 20)) {
+                    && nearestDist(s, threats) > SAFE_DIST) {
                 rally(s);
             }
         }
