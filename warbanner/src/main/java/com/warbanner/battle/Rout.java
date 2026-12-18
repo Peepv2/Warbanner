@@ -37,17 +37,20 @@ final class Rout {
         double speed = s.tickCount - s.routStart < ADRENALINE_TICKS ? ADRENALINE_SPEED
                 : s.staminaFrac > 0.10f ? SPRINT_SPEED : SPENT_SPEED;
         Vec3 g = s.fleeGoal;
+        var nav = s.getNavigation();
         if (g != null) {
-            var nav = s.getNavigation();
             BlockPos tp = BlockPos.containing(g);
             if (nav.getTargetPos() == null || !nav.getTargetPos().equals(tp) || nav.isDone()) {
                 if (!nav.moveTo(g.x, g.y, g.z, speed)) {
+                    nav.stop();
                     s.fleeGoal = null;
                     s.fleeRepath = s.tickCount + 10;
                 }
             } else {
                 nav.setSpeedModifier(speed);
             }
+        } else {
+            nav.stop();
         }
 
         if (s.getDeltaMovement().horizontalDistanceSqr() > 0.0036) {
@@ -108,6 +111,7 @@ final class Rout {
         if (chosen == null) {
             // Do not steer through walls when no reachable retreat point exists. Retry shortly;
             // the next attempt may find a route as the battle moves or a passage opens.
+            s.getNavigation().stop();
             s.fleeGoal = null;
             s.fleeRepath = s.tickCount + 10;
             return;
