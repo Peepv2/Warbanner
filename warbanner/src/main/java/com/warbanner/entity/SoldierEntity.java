@@ -25,6 +25,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ItemAbilities;
 
@@ -294,7 +295,7 @@ public class SoldierEntity extends PathfinderMob {
             updateShield();
         }
 
-        if (phase() == CombatState.STAGGERED) {       // reeling: no walking, no attacking
+        if (phase() == CombatState.STAGGERED && !routing) { // a broken man must still be able to flee while staggered
             getNavigation().stop();
             return;
         }
@@ -331,13 +332,30 @@ public class SoldierEntity extends PathfinderMob {
             }
         }
         double dx = goalX - getX(), dy = slot.y - getY(), dz = goalZ - getZ();
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
         double d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 <= 0.25) {                              // stop only when actually at the assigned position
-            getNavigation().stop();
-            setDeltaMovement(0.0, getDeltaMovement().y, 0.0);
+        if (d2 <= 6.25 && Math.abs(dy) <= 0.75) {
+            if (horizontal <= 0.05) {
+                getNavigation().stop();
+                setDeltaMovement(0.0, getDeltaMovement().y, 0.0);
+            } else {
+                // Use a slow final shuffle only when the complete movement sweep is collision-free.
+                // If a wall, fence, or ledge blocks it, hand the approach back to pathfinding.
+                double v = Math.min(pace.closeSpeed, horizontal * 0.35);
+                double mx = dx / horizontal * v, mz = dz / horizontal * v;
+                AABB swept = getBoundingBox().expandTowards(mx, 0.0, mz);
+                if (level().noCollision(this, swept)) {
+                    getNavigation().stop();
+                    setDeltaMovement(mx, getDeltaMovement().y, mz);
+                } else {
+                    BlockPos targetPos = BlockPos.containing(goalX, slot.y, goalZ);
+                    BlockPos currentTarget = getNavigation().getTargetPos();
+                    if (currentTarget == null || !currentTarget.equals(targetPos)
+                            || (getNavigation().isDone() && tickCount % 10 == 0))
+                        getNavigation().moveTo(goalX, slot.y, goalZ, pace.speedMod);
+                }
+            }
         } else {
-            // Keep pathfinding active for the final approach too. Direct horizontal steering at close
-            // range bypassed obstacle checks, so soldiers pressed into walls and failed to climb ledges.
             BlockPos targetPos = BlockPos.containing(goalX, slot.y, goalZ);
             BlockPos currentTarget = getNavigation().getTargetPos();
             if (currentTarget == null || !currentTarget.equals(targetPos)
