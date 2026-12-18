@@ -316,11 +316,14 @@ public class SquadManager {
     private static Vec3 regroupDestination(ServerLevel level, Squad sq, Vec3 away) {
         Vec3 best = null;
         double bestScore = -Double.MAX_VALUE;
-        SoldierEntity pathfinder = sq.leader != null && level.getEntity(sq.leader) instanceof SoldierEntity leader
-                ? leader : null;
-        if (pathfinder == null) {
-            for (UUID id : sq.members) {
-                if (level.getEntity(id) instanceof SoldierEntity soldier) { pathfinder = soldier; break; }
+        SoldierEntity pathfinder = null;
+        double nearestPathfinder = Double.MAX_VALUE;
+        for (UUID id : sq.members) {
+            if (!(level.getEntity(id) instanceof SoldierEntity soldier) || soldier.routing) continue;
+            double distanceToCenter = soldier.distanceToSqr(sq.centroid);
+            if (distanceToCenter < nearestPathfinder) {
+                nearestPathfinder = distanceToCenter;
+                pathfinder = soldier;
             }
         }
         double[] distances = {28.0, 36.0, 44.0};
