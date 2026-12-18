@@ -9,6 +9,8 @@ import java.util.*;
 final class ContactLine {
     private static final double OVERLAP = 0.45;
     private static final double FRONT_BAND = 5.0;
+    private static final double CONTACT_HALF_WIDTH = 2.8;
+    private static final double CONTACT_DEPTH = FRONT_BAND * 2.0;
     private static final double ENGAGE_DISTANCE = 26.0;
     private static final Map<Long, Line> LINES = new HashMap<>();
     private static final Map<Integer, Double> ASSIST_MULTIPLIERS = new HashMap<>();
@@ -68,8 +70,8 @@ final class ContactLine {
                 if (advantage > 0.25) ASSIST_MULTIPLIERS.merge(a.id, 1.5, (oldValue, newValue) -> Math.max(oldValue, newValue));
                 if (advantage < -0.25) ASSIST_MULTIPLIERS.merge(b.id, 1.5, (oldValue, newValue) -> Math.max(oldValue, newValue));
 
-                applyBoundary(alive.get(a), line.nx, line.nz, plane, true);
-                applyBoundary(alive.get(b), line.nx, line.nz, plane, false);
+                applyBoundary(alive.get(a), alive.get(b), line.nx, line.nz, plane, true);
+                applyBoundary(alive.get(b), alive.get(a), line.nx, line.nz, plane, false);
                 shoveLosingFront(alive.get(a), alive.get(b), line.nx, line.nz, plane, advantage);
             }
         }
@@ -99,14 +101,31 @@ final class ContactLine {
         return power;
     }
 
-    private static void applyBoundary(List<SoldierEntity> soldiers, double nx, double nz, double plane, boolean sideA) {
-        if (soldiers == null) return;
+    private static void applyBoundary(List<SoldierEntity> soldiers, List<SoldierEntity> opponents,
+                                      double nx, double nz, double plane, boolean sideA) {
+        if (soldiers == null || opponents == null || opponents.isEmpty()) return;
         double dx = sideA ? nx : -nx, dz = sideA ? nz : -nz;
         double limit = sideA ? plane + OVERLAP : -plane + OVERLAP;
         for (SoldierEntity s : soldiers) {
             if (s.routing || s.assistTarget != null || s.assistVia != null) continue;
             double projection = s.getX() * nx + s.getZ() * nz;
             if (sideA ? projection < plane - FRONT_BAND : projection > plane + FRONT_BAND) continue;
+
+            // The contact line is solid only where an opposing soldier is actually present.
+            // Open lateral gaps remain traversable, allowing men to exploit a broken or thin rank.
+            double lateral = -s.getX() * nz + s.getZ() * nx;
+            boolean opposed = false;
+            for (SoldierEntity enemy : opponents) {
+                if (enemy.routing || enemy.assistTarget != null || enemy.assistVia != null) continue;
+                double enemyProjection = enemy.getX() * nx + enemy.getZ() * nz;
+                if (Math.abs(enemyProjection - plane) > CONTACT_DEPTH) continue;
+                double enemyLateral = -enemy.getX() * nz + enemy.getZ() * nx;
+                if (Math.abs(enemyLateral - lateral) <= CONTACT_HALF_WIDTH) {
+                    opposed = true;
+                    break;
+                }
+            }
+            if (!opposed) continue;
             s.limitOn = true;
             s.limDirX = dx;
             s.limDirZ = dz;
