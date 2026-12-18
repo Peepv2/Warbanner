@@ -126,9 +126,10 @@ public class SquadManager {
         }
         if (bestY != Integer.MIN_VALUE) return new Vec3(p.x, bestY, p.z);
 
-        // Fallback for unusual blocks or positions where no nearby walkable surface was found.
-        BlockPos bp = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, BlockPos.containing(p.x, 0, p.z));
-        return new Vec3(p.x, bp.getY(), p.z);
+        // Never fall back to the column heightmap here: it can select a roof or tree canopy
+        // and teleport the formation vertically. If no nearby safe surface exists, preserve the
+        // requested elevation and let navigation handle the inaccessible position. 
+        return p;
     }
 
     @SubscribeEvent
