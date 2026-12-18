@@ -6,6 +6,7 @@ import com.warbanner.battle.CombatState;
 import com.warbanner.battle.Pace;
 import com.warbanner.battle.SquadManager;
 import com.warbanner.battle.UnitType;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
