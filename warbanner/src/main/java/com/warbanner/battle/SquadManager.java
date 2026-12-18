@@ -577,7 +577,7 @@ public class SquadManager {
         if (dx * dx + dy * dy + dz * dz <= 6.25) return;
         BlockPos tp = BlockPos.containing(p);
         BlockPos cur = s.getNavigation().getTargetPos();
-        if (cur == null || !cur.equals(tp) || (s.getNavigation().isDone() && s.tickCount % 40 < 5))
+        if (cur == null || !cur.equals(tp) || (s.getNavigation().isDone() && s.tickCount % 10 == 0))
             s.getNavigation().moveTo(p.x, p.y, p.z, s.pace.speedMod);
     }
 
