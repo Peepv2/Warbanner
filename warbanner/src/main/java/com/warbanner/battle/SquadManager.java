@@ -80,7 +80,15 @@ public class SquadManager {
         ServerLevel lvl = server.getLevel(sq.dimension);
         if (lvl == null) return;
         for (UUID u : sq.members) {
-            if (lvl.getEntity(u) instanceof SoldierEntity s) { s.applyUnit(sq.unit, sq.team); kit.apply(s, sq.unit); }
+            if (lvl.getEntity(u) instanceof SoldierEntity s) {
+                float health = s.getHealth(), stamina = s.stamina;
+                int morale = s.morale;
+                s.applyUnit(sq.unit, sq.team);
+                kit.apply(s, sq.unit);
+                s.setHealth(Math.min(health, s.getMaxHealth()));
+                s.stamina = stamina;
+                s.morale = morale;
+            }
         }
     }
 
