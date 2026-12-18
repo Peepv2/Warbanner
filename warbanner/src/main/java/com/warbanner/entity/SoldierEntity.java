@@ -344,7 +344,9 @@ public class SoldierEntity extends PathfinderMob {
                 double v = Math.min(pace.closeSpeed, horizontal * 0.35);
                 double mx = dx / horizontal * v, mz = dz / horizontal * v;
                 AABB swept = getBoundingBox().expandTowards(mx, 0.0, mz);
-                if (level().noCollision(this, swept)) {
+                boolean enemyInLane = !level().getEntitiesOfClass(SoldierEntity.class, swept,
+                        e -> e != this && e.isAlive() && e.team != team).isEmpty();
+                if (level().noBlockCollision(this, swept) && !enemyInLane) {
                     getNavigation().stop();
                     setDeltaMovement(mx, getDeltaMovement().y, mz);
                 } else {
