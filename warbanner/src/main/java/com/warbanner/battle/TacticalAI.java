@@ -92,7 +92,10 @@ final class TacticalAI {
     /** A holder may leave his post only to intercept an enemy actively attacking a nearby ally. */
     private static boolean defendingAlly(SoldierEntity s, SoldierEntity foe) {
         if (!(foe.combatTarget instanceof SoldierEntity victim) || victim.team != s.team || victim == s) return false;
-        return s.distanceToSqr(victim) <= 36.0;
+        // Do not pull a holder out of formation for a stale or distant target assignment.
+        return foe.distanceToSqr(victim) <= sq(foe.unit.reach + 2.5)
+                && s.distanceToSqr(victim) <= 36.0
+                && s.distanceToSqr(foe) <= 64.0;
     }
 
     /** Lower is better. MAX_VALUE = this foe already has all the attackers he should. */
