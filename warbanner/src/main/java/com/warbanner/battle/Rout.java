@@ -113,7 +113,9 @@ final class Rout {
 
             AABB swept = s.getBoundingBox().expandTowards(dx * probe, 0.0, dz * probe);
             AABB landing = s.getBoundingBox().move(ground.x - s.getX(), ground.y - s.getY(), ground.z - s.getZ());
-            if (!level.noCollision(s, swept) || !level.noCollision(s, landing)) continue;
+            boolean enemyInLane = !level.getEntitiesOfClass(SoldierEntity.class, swept,
+                    e -> e != s && e.isAlive() && e.team != s.team).isEmpty();
+            if (!level.noBlockCollision(s, swept) || !level.noBlockCollision(s, landing) || enemyInLane) continue;
 
             s.getNavigation().stop();
             s.getMoveControl().setWantedPosition(s.getX() + dx * 4.0, ground.y, s.getZ() + dz * 4.0, speed);
