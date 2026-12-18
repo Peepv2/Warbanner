@@ -250,8 +250,8 @@ public class SoldierEntity extends PathfinderMob {
 
     @Override
     public void aiStep() {
-        // cancel any path the combat AI set, so a man in the ranks cannot run off after a foe
-        if (!level().isClientSide && slot != null && distanceToSqr(slot) <= 6.25) getNavigation().stop();
+        // Squad movement is applied after vanilla AI each tick. Do not cancel paths just because
+        // a soldier is near his slot: that left him steering directly into nearby walls and ledges.
         super.aiStep();
     }
 
@@ -310,22 +310,23 @@ public class SoldierEntity extends PathfinderMob {
             }
         }
         double dx = goalX - getX(), dz = goalZ - getZ(), d2 = dx * dx + dz * dz;
-        if (d2 <= 6.25) {                              // shuffle without turning our back on the enemy
+        if (d2 <= 0.25) {                              // stop only when actually at the assigned position
             getNavigation().stop();
-            double d = Math.sqrt(d2), v = Math.min(pace.closeSpeed, d * 0.35);
-            if (d > 0.05) setDeltaMovement(dx / d * v, getDeltaMovement().y, dz / d * v);
-            else setDeltaMovement(0, getDeltaMovement().y, 0);
-            if (t != null) face(t);
-            else {                                      // turn to the formation's facing smoothly, never snap
-                float y = Mth.approachDegrees(getYRot(), slotYaw, 6f);
-                setYRot(y); setYBodyRot(y); setYHeadRot(y);
-            }
-        } else if (d2 <= 36.0) {                       // use navigation even while catching up; direct steering gets stuck on small terrain
+            setDeltaMovement(0.0, getDeltaMovement().y, 0.0);
+        } else {
+            // Keep pathfinding active for the final approach too. Direct horizontal steering at close
+            // range bypassed obstacle checks, so soldiers pressed into walls and failed to climb ledges.
             BlockPos targetPos = BlockPos.containing(goalX, slot.y, goalZ);
             BlockPos currentTarget = getNavigation().getTargetPos();
-            if (currentTarget == null || !currentTarget.equals(targetPos) || getNavigation().isDone())
+            if (currentTarget == null || !currentTarget.equals(targetPos)
+                    || (getNavigation().isDone() && tickCount % 10 == 0))
                 getNavigation().moveTo(goalX, slot.y, goalZ, pace.speedMod);
-        }                                              // farther: the squad manager's pathfinding drives us
+        }
+        if (t != null) face(t);
+        else {                                          // turn to the formation's facing smoothly, never snap
+            float y = Mth.approachDegrees(getYRot(), slotYaw, 6f);
+            setYRot(y); setYBodyRot(y); setYHeadRot(y);
+        }
 
         if (limitOn) {
             double over = getX() * limDirX + getZ() * limDirZ - limDist;
