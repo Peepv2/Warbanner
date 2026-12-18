@@ -251,7 +251,7 @@ public class SquadManager {
             Pace eff = resolvePace(sq, mine);
             float avgStamina = sq.staminaPct / 100f;
 
-            double dist = hasTarget ? Math.sqrt(tsq.centroid.subtract(sq.centroid).horizontalDistanceSqr()) : 0;
+            double dist = hasTarget ? Math.sqrt(tsq.anchor.subtract(sq.anchor).horizontalDistanceSqr()) : 0;
             boolean continuingEngagement = hasTarget && sq.engaged && sq.engagedTarget == tsq.id;
             double engageLimit = MARCH_RADIUS + (continuingEngagement ? 6.0 : 0.0);
             if (hasTarget && dist <= engageLimit) {
@@ -261,11 +261,11 @@ public class SquadManager {
                 sq.engaged = false;
                 sq.engagedTarget = 0;
                 if (hasTarget) {                           // MARCH: advance in formation toward the enemy
-                    Vec3 dir = tsq.centroid.subtract(sq.centroid);
+                    Vec3 dir = tsq.anchor.subtract(sq.anchor);
                     double len = Math.sqrt(dir.horizontalDistanceSqr());
                     if (len > 1) {
                         dir = new Vec3(dir.x / len, 0, dir.z / len);
-                        sq.goal = tsq.centroid.subtract(dir.scale(16));
+                        sq.goal = tsq.anchor.subtract(dir.scale(16));
                         sq.yaw = (float) (Mth.atan2(-dir.x, dir.z) * Mth.RAD_TO_DEG);
                         sq.goalYaw = sq.yaw;
                     }
@@ -355,7 +355,7 @@ public class SquadManager {
 
     /** Creeps the front rank forward until it reaches the enemy, keeping the shape. */
     private static void advanceLine(Squad sq, List<SoldierEntity> mine, Squad tsq, List<SoldierEntity> enemies, Pace pace) {
-        Vec3 to = tsq.centroid.subtract(sq.centroid);
+        Vec3 to = tsq.anchor.subtract(sq.anchor);
         float wanted = to.horizontalDistanceSqr() > 1 ? (float) (Mth.atan2(-to.x, to.z) * Mth.RAD_TO_DEG) : sq.yaw;
 
         if (!sq.engaged || sq.engagedTarget != tsq.id) {  // lock the front's bearing for this engagement
@@ -381,7 +381,7 @@ public class SquadManager {
             if (Math.abs(ex * lx + ez * lz) <= half && ahead > -1.0) gap = Math.min(gap, ahead);
         }
         if (gap == Double.MAX_VALUE)
-            gap = (tsq.centroid.x - sq.anchor.x) * fx + (tsq.centroid.z - sq.anchor.z) * fz;
+            gap = (tsq.anchor.x - sq.anchor.x) * fx + (tsq.anchor.z - sq.anchor.z) * fz;
 
         // men out on assist missions are not "behind": only the ranks themselves have to be closed up
         long lagging = mine.stream().filter(s -> s.assistTarget == null && s.slot != null
