@@ -79,7 +79,9 @@ final class ContactLine {
     }
 
     private static boolean engaging(Squad a, Squad b) {
-        return a.attackTarget == b.id || b.attackTarget == a.id || (a.engaged && b.engaged);
+        return a.attackTarget == b.id || b.attackTarget == a.id
+                || (a.engaged && a.engagedTarget == b.id)
+                || (b.engaged && b.engagedTarget == a.id);
     }
 
     private static long key(int a, int b) {
