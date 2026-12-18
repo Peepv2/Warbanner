@@ -311,13 +311,13 @@ public class SquadManager {
         sq.goal = retreat;
         sq.goalYaw = (float) (Mth.atan2(-away.x, away.z) * Mth.RAD_TO_DEG);
         sq.pace = Pace.RUN;
-        for (SoldierEntity s : level.getEntitiesOfClass(SoldierEntity.class,
-                new net.minecraft.world.phys.AABB(sq.centroid, sq.centroid).inflate(100.0),
-                e -> e.isAlive() && e.squadId == sq.id)) {
-            s.combatTarget = null;
-            s.assistTarget = null;
-            s.assistVia = null;
-            s.slot = null;
+        for (UUID id : sq.members) {
+            if (level.getEntity(id) instanceof SoldierEntity s) {
+                s.combatTarget = null;
+                s.assistTarget = null;
+                s.assistVia = null;
+                s.slot = null;
+            }
         }
     }
 
@@ -442,7 +442,7 @@ public class SquadManager {
             TacticalAI.watchStare(s, ctx);
         }
 
-        List<SoldierEntity> free = TacticalAI.keepAssists(sq, mine, ctx, pace, ground);
+        List<SoldierEntity> free = sq.regrouping ? new ArrayList<>() : TacticalAI.keepAssists(sq, mine, ctx, pace, ground);
         List<SoldierEntity> formed = new ArrayList<>(mine);
         formed.removeAll(free);
 
