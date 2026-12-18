@@ -550,7 +550,9 @@ public class SquadManager {
             if (best == null) idle.add(s);
 
             double dx = p.x - s.getX(), dz = p.z - s.getZ();
-            if (dx * dx + dz * dz > 6.25) allSettled = false;
+            // A man actively holding off an immediate pursuer should not keep the entire
+            // squad in "regrouping" forever just because he has stepped out of his slot.
+            if (dx * dx + dz * dz > 6.25 && !(sq.regrouping && best != null)) allSettled = false;
             drive(s, p);
         }
 
