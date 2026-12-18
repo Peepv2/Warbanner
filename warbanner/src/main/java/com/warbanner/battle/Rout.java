@@ -6,6 +6,7 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
@@ -23,7 +24,7 @@ final class Rout {
     static final double ADRENALINE_SPEED = 1.9, SPRINT_SPEED = 1.5, SPENT_SPEED = 1.15;   // charge is 1.5
     static final int ADRENALINE_TICKS = 160;
     static final double PANIC_DRAIN = 0.5;                  // stamina per tick while running (charge is 0.85)
-    private static final double[] ANGLES = {0, 35, -35, 70, -70, 105, -105};
+    private static final double[] ANGLES = {0, 35, -35, 70, -70, 105, -105, 140, -140, 180};
 
     private Rout() {}
 
@@ -45,18 +46,80 @@ final class Rout {
                     nav.stop();
                     s.fleeGoal = null;
                     s.fleeRepath = s.tickCount + 10;
+                    directFallback(level, s, threats, sq, speed);
                 }
             } else {
                 nav.setSpeedModifier(speed);
             }
         } else {
             nav.stop();
+            directFallback(level, s, threats, sq, speed);
         }
 
         if (s.getDeltaMovement().horizontalDistanceSqr() > 0.0036) {
             SoldierStamina.drain(s, PANIC_DRAIN * 5);
             level.sendParticles(ParticleTypes.CLOUD, s.getX(), s.getY() + 0.15, s.getZ(), 2, 0.25, 0.05, 0.25, 0.01);
         }
+    }
+
+    private static Vec3 awayDirection(SoldierEntity s, List<SoldierEntity> threats, Squad sq) {
+        double ax = 0, az = 0;
+        for (SoldierEntity e : threats) {
+            double dx = s.getX() - e.getX(), dz = s.getZ() - e.getZ(), d2 = dx * dx + dz * dz;
+            if (d2 > 1600.0 || d2 < 1e-4) continue;
+            ax += dx / d2;
+            az += dz / d2;
+        }
+        if (ax * ax + az * az < 1e-8) {
+            Squad enemy = SquadManager.nearestEnemySquad(sq, 90.0);
+            if (enemy != null && enemy.centroid != null) {
+                ax = s.getX() - enemy.centroid.x;
+                az = s.getZ() - enemy.centroid.z;
+            }
+        }
+        if (ax * ax + az * az < 1e-8) {
+            double yaw = s.yBodyRot * Mth.DEG_TO_RAD;
+            ax = Math.sin(yaw);
+            az = -Math.cos(yaw);
+        }
+        double length = Math.max(1.0e-4, Math.sqrt(ax * ax + az * az));
+        return new Vec3(ax / length, 0, az / length);
+    }
+
+    /**
+     * Last-resort local escape steering. It only commits a short step after checking the swept
+     * bounding box and the landing surface, then reevaluates on the next tick to avoid walking
+     * through walls or over unsupported edges.
+     */
+    private static void directFallback(ServerLevel level, SoldierEntity s, List<SoldierEntity> threats, Squad sq,
+                                       double speed) {
+        Vec3 away = awayDirection(s, threats, sq);
+        double probe = 0.8;
+        for (double degrees : ANGLES) {
+            double angle = degrees * Mth.DEG_TO_RAD;
+            double dx = away.x * Math.cos(angle) - away.z * Math.sin(angle);
+            double dz = away.x * Math.sin(angle) + away.z * Math.cos(angle);
+            Vec3 ground = SquadManager.groundAt(level,
+                    new Vec3(s.getX() + dx * probe, s.getY(), s.getZ() + dz * probe));
+            if (Math.abs(ground.y - s.getY()) > 1.25) continue;
+
+            BlockPos feet = BlockPos.containing(ground);
+            BlockPos below = feet.below();
+            if (!level.getFluidState(feet).isEmpty()
+                    || !level.getBlockState(below).isFaceSturdy(level, below, net.minecraft.core.Direction.UP)
+                    || !level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
+                    || !level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty())
+                continue;
+
+            AABB swept = s.getBoundingBox().expandTowards(dx * probe, 0.0, dz * probe);
+            AABB landing = s.getBoundingBox().move(ground.x - s.getX(), ground.y - s.getY(), ground.z - s.getZ());
+            if (!level.noCollision(s, swept) || !level.noCollision(s, landing)) continue;
+
+            s.getNavigation().stop();
+            s.getMoveControl().setWantedPosition(s.getX() + dx * 4.0, ground.y, s.getZ() + dz * 4.0, speed);
+            return;
+        }
+        s.getMoveControl().setWantedPosition(s.getX(), s.getY(), s.getZ(), 0.0);
     }
 
     /** Chooses (and, to avoid constant turning, only occasionally revises) where he is running to. */
@@ -71,23 +134,8 @@ final class Rout {
         if (s.fleeGoal == null && s.tickCount < s.fleeRepath) return;
         if (s.fleeGoal != null && !arrived && !stuck && s.tickCount < s.fleeRepath) return;
 
-        // direction away from the enemy: every nearby foe pushes him, nearer ones harder
-        double ax = 0, az = 0;
-        for (SoldierEntity e : threats) {
-            double dx = s.getX() - e.getX(), dz = s.getZ() - e.getZ(), d2 = dx * dx + dz * dz;
-            if (d2 > 1600.0 || d2 < 1e-4) continue;
-            ax += dx / d2; az += dz / d2;
-        }
-        if (ax * ax + az * az < 1e-8) {
-            Squad es = SquadManager.nearestEnemySquad(sq, 90.0);
-            if (es != null && es.centroid != null) { ax = s.getX() - es.centroid.x; az = s.getZ() - es.centroid.z; }
-        }
-        if (ax * ax + az * az < 1e-8) {                            // nothing to run from: keep going the way he was running
-            double yaw = s.yBodyRot * Mth.DEG_TO_RAD;
-            ax = Math.sin(yaw); az = -Math.cos(yaw);
-        }
-        double len = Math.sqrt(ax * ax + az * az);
-        double ux = ax / len, uz = az / len;
+        Vec3 away = awayDirection(s, threats, sq);
+        double ux = away.x, uz = away.z;
 
         if (s.fleeGoal != null && !arrived && !stuck) {            // keep the old goal unless the danger has swung round
             double ox = s.fleeGoal.x - s.getX(), oz = s.fleeGoal.z - s.getZ(), ol = Math.max(1e-3, Math.sqrt(ox * ox + oz * oz));
@@ -96,7 +144,7 @@ final class Rout {
 
         Vec3 chosen = null;
         outer:
-        for (double dist : new double[]{28.0, 16.0}) {
+        for (double dist : new double[]{28.0, 20.0, 14.0, 9.0, 5.0}) {
             for (double deg : ANGLES) {
                 double a = deg * Mth.DEG_TO_RAD, ca = Math.cos(a), sa = Math.sin(a);
                 double vx = ux * ca - uz * sa, vz = ux * sa + uz * ca;
@@ -109,8 +157,8 @@ final class Rout {
             }
         }
         if (chosen == null) {
-            // Do not steer through walls when no reachable retreat point exists. Retry shortly;
-            // the next attempt may find a route as the battle moves or a passage opens.
+            // Retry path planning shortly, but keep moving through an immediately clear escape lane
+            // instead of leaving a highlighted routed soldier standing still.
             s.getNavigation().stop();
             s.fleeGoal = null;
             s.fleeRepath = s.tickCount + 10;
