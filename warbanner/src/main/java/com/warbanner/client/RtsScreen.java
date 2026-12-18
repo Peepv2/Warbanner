@@ -1,6 +1,8 @@
 package com.warbanner.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.warbanner.battle.Pace;
+import com.warbanner.battle.Kit;
 import com.warbanner.battle.Formation;
 import com.warbanner.battle.OrderLayout;
 import com.warbanner.battle.UnitType;
@@ -88,11 +90,17 @@ public class RtsScreen extends Screen {
         cmds.add(new Cmd("Walk", RtsKeys.WALK, () -> sendPace(0), () -> activePace() == 0));
         cmds.add(new Cmd("Run", RtsKeys.RUN, () -> sendPace(1), () -> activePace() == 1));
         cmds.add(new Cmd("Charge", RtsKeys.CHARGE, () -> sendPace(2), () -> activePace() == 2));
+        cmds.add(new Cmd("Shove", RtsKeys.SHOVE, this::sendShove, () -> false));
     }
 
     private int activePace() {
         for (SquadInfo s : ClientState.squads) if (ClientState.selected.contains(s.id())) return s.pace();
         return -1;
+    }
+
+    private void sendShove() {
+        if (ClientState.selected.isEmpty()) return;
+        PacketDistributor.sendToServer(new OrderPayload(7, new ArrayList<>(ClientState.selected), 0, 0, 0, 0, 0, 0, 0));
     }
 
     private void sendPace(int pace) {
@@ -240,6 +248,7 @@ public class RtsScreen extends Screen {
         g.pose().scale(S, S, 1f);
         int umx = (int) (mx / S), umy = (int) (my / S);
         drawBottomBar(g, umx, umy);
+        drawDetailPanel(g);
         if (showMini) drawMinimap(g);
         drawStrengthBar(g);
         g.drawString(this.font, "WASD pan | MMB-drag rotate | Scroll height | LMB or 1-9 select | RMB ground = move (drag = line), RMB enemy banner = attack, C halt | V hold | B/N/T walk/run/charge | F/G/H formation | R exit | all keys rebindable",
@@ -307,12 +316,58 @@ public class RtsScreen extends Screen {
         }
     }
 
+    /** Small icons: a sword for swordsmen, sword + shield for shieldmen, the polearm for the rest. */
+    private void drawUnitIcon(GuiGraphics g, SquadInfo s, int x, int y, int cw) {
+        ItemStack main = unitIcons[Mth.clamp(s.unit(), 0, unitIcons.length - 1)];
+        boolean both = s.unit() == UnitType.SHIELDMAN.ordinal();
+        float sc = 0.7f;                                                   // 16 px -> ~11 px
+        int w = Math.round(16 * sc), total = both ? w * 2 - 2 : w;
+        int ix = x + (cw - total) / 2, iy = y + 8;
+        g.pose().pushPose();
+        g.pose().scale(sc, sc, 1f);
+        g.renderItem(main, Math.round(ix / sc), Math.round(iy / sc));
+        if (both) g.renderItem(new ItemStack(Items.SHIELD), Math.round((ix + w - 2) / sc), Math.round(iy / sc));
+        g.pose().popPose();
+    }
+
+    /** Detail for the selected squads: what they are, how they feel and what the shield-bearers can do. */
+    private void drawDetailPanel(GuiGraphics g) {
+        List<SquadInfo> sel = new ArrayList<>();
+        for (SquadInfo s : ClientState.squads) if (s.mine() && ClientState.selected.contains(s.id())) sel.add(s);
+        if (sel.isEmpty()) return;
+        int men = 0, hp = 0, st = 0, c = 0, w = 0, sh = 0, r = 0, shields = 0, ready = 0;
+        for (SquadInfo s : sel) {
+            men += s.count(); hp += s.health() * s.count(); st += s.stamina() * s.count();
+            c += s.confident(); w += s.worried(); sh += s.shaken(); r += s.routing();
+            shields += s.shields(); ready += s.shoveReady();
+        }
+        SquadInfo f = sel.get(0);
+        String title = sel.size() == 1 ? "Squad #" + f.id() + "  " + UnitType.values()[Mth.clamp(f.unit(), 0, UnitType.values().length - 1)].label
+                : sel.size() + " squads selected";
+        String[] lines = {
+                title,
+                (sel.size() == 1 ? "Kit: " + Kit.values()[Mth.clamp(f.kit(), 0, Kit.values().length - 1)].label : "Soldiers: " + men)
+                        + "   Pace: " + Pace.of(f.pace()).label,
+                "Men " + men + "   Health " + (men > 0 ? hp / men : 0) + "%   Stamina " + (men > 0 ? st / men : 0) + "%",
+                "Confident " + c + "  Worried " + w + "  Shaken " + sh + "  Routing " + r,
+                shields > 0 ? "Shield push ready " + ready + "/" + shields + "  (J)" : "No shield-bearers",
+        };
+        int pw = 0;
+        for (String l : lines) pw = Math.max(pw, this.font.width(l));
+        pw += 10;
+        int ph = lines.length * 10 + 8, px = vw - pw - 8, py = barTop - ph - 4;
+        g.fill(px - 1, py - 1, px + pw + 1, py + ph + 1, BRONZE);
+        g.fill(px, py, px + pw, py + ph, PANEL);
+        for (int i = 0; i < lines.length; i++)
+            g.drawString(this.font, lines[i], px + 5, py + 5 + i * 10, i == 0 ? GOLD : PARCH);
+    }
+
     private void drawBottomBar(GuiGraphics g, int mx, int my) {
         cardRects.clear(); cardSquads.clear(); buttons.clear();
         List<SquadInfo> mine = new ArrayList<>();
         for (SquadInfo s : ClientState.squads) if (s.mine()) mine.add(s);
 
-        int ch = 64, n = Math.max(1, mine.size());
+        int ch = 76, n = Math.max(1, mine.size());
         int cw = Mth.clamp((vw - 340) / n - 3, 22, 36);
         int total = mine.size() * (cw + 3) - 3;
         int x0 = Math.max(84, (vw - total) / 2);
@@ -336,35 +391,35 @@ public class RtsScreen extends Screen {
             if (s.hold()) g.drawString(this.font, "H", x + cw - 7, y + 4, GOLD);
             String pc = s.pace() == 2 ? "C" : s.pace() == 1 ? "R" : "W";
             g.drawString(this.font, pc, x + 3, y + 4, s.pace() == 2 ? RED : s.pace() == 1 ? 0xFFD9A400 : PARCH);
-            g.renderItem(unitIcons[Mth.clamp(s.unit(), 0, unitIcons.length - 1)], x + (cw - 16) / 2, y + 6);
+            drawUnitIcon(g, s, x, y, cw);
             String cnt = Integer.toString(s.count());
-            g.drawString(this.font, cnt, x + (cw - this.font.width(cnt)) / 2, y + 24, 0xFFFFFFFF);
+            g.drawString(this.font, cnt, x + (cw - this.font.width(cnt)) / 2, y + 22, 0xFFFFFFFF);
             Formation fm = Formation.values()[s.formation()];
             String shape = fm.name().substring(0, 1);
             if (fm != Formation.WEDGE && s.width() > 0) shape += s.width() + "x" + ((s.count() + s.width() - 1) / s.width());
-            g.drawString(this.font, shape, x + (cw - this.font.width(shape)) / 2, y + 33, GOLD);
+            g.drawString(this.font, shape, x + (cw - this.font.width(shape)) / 2, y + 32, GOLD);
             String id = "#" + s.id();
             g.drawString(this.font, id, x + (cw - this.font.width(id)) / 2, y + 42, PARCH);
             // morale: a 1 px line for the squad average, and a segmented bar of how many men are in each stage
             int mw = (cw - 6) * Mth.clamp(s.morale(), 0, 100) / 100;
             int mc = s.morale() >= 60 ? GREEN : s.morale() >= 40 ? 0xFFD9A400 : s.morale() >= 20 ? 0xFFD9742B : RED;
-            g.fill(x + 3, y + ch - 13, x + cw - 3, y + ch - 12, 0xFF000000);
-            g.fill(x + 3, y + ch - 13, x + 3 + mw, y + ch - 12, mc);
-            g.fill(x + 3, y + ch - 12, x + cw - 3, y + ch - 10, 0xFF000000);
+            g.fill(x + 3, y + ch - 24, x + cw - 3, y + ch - 23, 0xFF000000);
+            g.fill(x + 3, y + ch - 24, x + 3 + mw, y + ch - 23, mc);
+            g.fill(x + 3, y + ch - 21, x + cw - 3, y + ch - 18, 0xFF000000);
             int mTot = Math.max(1, s.confident() + s.worried() + s.shaken() + s.routing()), mBw = cw - 6, mSx = x + 3;
             int[] mCnt = {s.confident(), s.worried(), s.shaken(), s.routing()};
             int[] mCol = {GREEN, 0xFFD9A400, 0xFFD9742B, RED};
             int mAcc = 0;
             for (int mi = 0; mi < 4; mi++) {
                 int mFrom = mBw * mAcc / mTot; mAcc += mCnt[mi]; int mTo = mBw * mAcc / mTot;
-                if (mTo > mFrom) g.fill(mSx + mFrom, y + ch - 12, mSx + mTo, y + ch - 10, mCol[mi]);
+                if (mTo > mFrom) g.fill(mSx + mFrom, y + ch - 21, mSx + mTo, y + ch - 18, mCol[mi]);
             }
             int sw = (cw - 6) * Mth.clamp(s.stamina(), 0, 100) / 100;          // stamina: blue bar above health
-            g.fill(x + 3, y + ch - 8, x + cw - 3, y + ch - 6, 0xFF000000);
-            g.fill(x + 3, y + ch - 8, x + 3 + sw, y + ch - 6, s.stamina() > 30 ? 0xFF3C8DCC : 0xFF8A5A2B);
+            g.fill(x + 3, y + ch - 14, x + cw - 3, y + ch - 11, 0xFF000000);
+            g.fill(x + 3, y + ch - 14, x + 3 + sw, y + ch - 11, s.stamina() > 30 ? 0xFF3C8DCC : 0xFF8A5A2B);
             int hw = (cw - 6) * Mth.clamp(s.health(), 0, 100) / 100;
-            g.fill(x + 3, y + ch - 4, x + cw - 3, y + ch - 2, 0xFF000000);
-            g.fill(x + 3, y + ch - 4, x + 3 + hw, y + ch - 2, s.health() > 50 ? GREEN : (s.health() > 25 ? 0xFFD9A400 : RED));
+            g.fill(x + 3, y + ch - 7, x + cw - 3, y + ch - 4, 0xFF000000);
+            g.fill(x + 3, y + ch - 7, x + 3 + hw, y + ch - 4, s.health() > 50 ? GREEN : (s.health() > 25 ? 0xFFD9A400 : RED));
             if (s.routing() > 0) {                                             // men are running: count, and a wash if most have broken
                 if (s.routing() * 2 >= s.count()) g.fill(x, y + 3, x + cw, y + ch, 0x77AA0000);
                 String rl = "R" + s.routing();

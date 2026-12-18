@@ -158,6 +158,7 @@ final class Morale {
         s.fleeGoal = null; s.lastFleePos = null;
         s.rallyLockUntil = s.tickCount + RALLY_LOCK_TICKS;
         s.recoverUntil = s.tickCount + RECOVER_TICKS;
+        SoldierStamina.restoreTo(s, 0.45f);    // KCC will not let an empty man attack; he must be able to fight again
         s.morale = Math.max(s.morale, RALLY_AT);
     }
 

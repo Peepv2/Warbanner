@@ -102,3 +102,17 @@ Not done: manual Rally order, commander rank/experience (leader influence uses v
 ## Stage 4.5b: no more circling, calmer repositioning (UNTESTED)
 - Circling: the flank/assist spot was measured from the foe's facing, and a foe fighting his attacker turns to face him, so each man chased a "behind him" spot that kept moving (two men orbiting). The spot is now a fixed world bearing picked once when the man joins the fight (TacticalAI.ringWorld, SoldierEntity.assistBearing).
 - Spinning while repositioning: out of contact, men now keep their formation slot unless a gap opens (before, they were re-dealt by proximity every update and swapped places); in contact the hold-your-place margin is wider (3.5 blocks); a man at his post turns to the formation's facing at 12 deg/tick instead of snapping.
+
+## Stage 4.6: kits, shield push, run poses, march/rally fixes
+
+- Kits (`/battle kit <id> <kit>`): vanilla, knights, knights_helm, dark_ages(_helm), slavic(_helm). Item ids are looked up
+  by registry id at runtime; anything not installed is skipped. Weapons/shields are ones KCC already has data for.
+  Without the `_helm` variant the team-coloured cap stays so sides are readable.
+- Shield push (J, or the Shove button): shoves the foe, drains his stamina, slows him 1.25 s, shakes his morale. 8 s
+  cooldown, costs the pusher stamina. Also used automatically against shielded/tired foes.
+- Soldier model adds run/charge/rout lean and arm swing on top of the base pose; attacks stay with KCC.
+- Marching: formation no longer re-aims continuously (25 degree deadband); turn rate at post lowered; charge/run wait far
+  less for stragglers; a run/charge order releases Hold.
+- Rallied men get their stamina floored to 45% so KCC lets them attack again.
+- Men stuck inside blocks are lifted out (checked every 0.5 s).
+- UI: icon scaled down (sword+shield for shieldmen), bars spaced, selected-squad detail panel.

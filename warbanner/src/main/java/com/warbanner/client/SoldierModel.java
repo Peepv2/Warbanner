@@ -21,6 +21,18 @@ public class SoldierModel extends HumanoidModel<SoldierEntity> {
         super.setupAnim(s, limbSwing, limbSwingAmount, age, netHeadYaw, headPitch);
         float p = s.phaseProgress(age);
         int style = Mth.clamp(s.attackStyle(), 0, COCKED.length - 1);
+        // Movement poses are added on top of whatever the base model (or another animation mod such as Fresh Action)
+        // already produced, and only while moving; attacks and blocks stay with Kingdom Come Combat / the phases below.
+        int mode = s.moveMode();
+        if (mode > 0 && limbSwingAmount > 0.1f) {
+            float k = mode == 3 ? 1.1f : mode == 2 ? 0.9f : 0.45f;
+            float c = Mth.cos(limbSwing * 0.6662f) * limbSwingAmount * k;
+            rightArm.xRot -= c; leftArm.xRot += c;
+            rightLeg.xRot += c * 0.5f; leftLeg.xRot -= c * 0.5f;
+            float lean = mode == 3 ? 0.35f : mode == 2 ? 0.3f : 0.14f;
+            body.xRot += lean; head.xRot -= lean * 0.8f;
+            if (mode == 3) { rightArm.zRot += 0.25f; leftArm.zRot -= 0.25f; }   // arms flung out, running for his life
+        }
         float restX = rightArm.xRot, restY = rightArm.yRot;
 
         switch (s.phase()) {
@@ -55,6 +67,13 @@ public class SoldierModel extends HumanoidModel<SoldierEntity> {
                 body.yRot = -0.2f * k;
             }
             default -> {}
+        }
+        int sv = s.shoveTicks();                      // shield push: left arm drives the shield forward
+        if (sv > 0) {
+            float k = Mth.sin(Math.min(1f, sv / 8f) * Mth.PI);
+            leftArm.xRot = Mth.lerp(k, leftArm.xRot, -1.45f);
+            leftArm.yRot = Mth.lerp(k, leftArm.yRot, 0.25f);
+            body.xRot += 0.25f * k;
         }
         hat.copyFrom(head);
     }
