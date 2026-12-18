@@ -123,12 +123,13 @@ public class BattleCommands {
 
     private static int debug(CommandContext<CommandSourceStack> c) {
         c.getSource().sendSuccess(() -> Component.literal("Warbanner build 4.6 (kits, shield push, rally fix) | Kingdom Come Combat loaded: " + WarBanner.kingdomCombat()
-                + " | KCC attack-turn bridge active: " + KccBridge.active()), false);
+                + " | KCC attack-turn bridge active: " + KccBridge.active() + " | contact lines: " + ContactLine.active()), false);
         for (Squad s : SquadManager.all())
             c.getSource().sendSuccess(() -> Component.literal("#" + s.id + " ordered " + s.pace.label + " / holding "
                     + s.effPace.label + (s.winded ? " (winded)" : "") + " stamina " + s.staminaPct + "%"
                     + " avg morale " + s.morale + " (" + s.moraleStage() + ") confident/worried/shaken/routing "
-                    + s.confidentN + "/" + s.worriedN + "/" + s.shakenN + "/" + s.routingN), false);
+                    + s.confidentN + "/" + s.worriedN + "/" + s.shakenN + "/" + s.routingN
+                    + (s.engaged ? " engaged" : "") + (s.yielding ? " yielding" : "")), false);
         return 1;
     }
 

@@ -75,6 +75,8 @@ public class SoldierEntity extends PathfinderMob {
     public boolean tired;                  // too winded to leave the ranks
     // ---- individual morale / routing (see Morale, Rout)
     public int pushReadyAt;                // tickCount when the shield push is ready again
+    public boolean limitOn;                // contact-line movement boundary
+    public double limDirX, limDirZ, limDist;
     public boolean routing;                // broken: running away, takes no orders and does not fight
     public int routStart;                  // tickCount when he broke
     public int rallyLockUntil;             // cannot be routed again before this tickCount (unless morale collapses)
@@ -155,6 +157,7 @@ public class SoldierEntity extends PathfinderMob {
 
     /** Sets stats and equipment. Armor/weapon attributes then come from the items themselves. */
     public void applyUnit(UnitType u, int team) {
+        for (EquipmentSlot slot : EquipmentSlot.values()) setItemSlot(slot, ItemStack.EMPTY);
         this.unit = u; this.team = team;
         this.stamina = CombatService.MAX_STAMINA;
         this.morale = 50;
@@ -297,6 +300,13 @@ public class SoldierEntity extends PathfinderMob {
             }
         }
 
+        if (limitOn) {
+            double projection = goalX * limDirX + goalZ * limDirZ;
+            if (projection > limDist) {
+                goalX -= (projection - limDist) * limDirX;
+                goalZ -= (projection - limDist) * limDirZ;
+            }
+        }
         double dx = goalX - getX(), dz = goalZ - getZ(), d2 = dx * dx + dz * dz;
         if (d2 <= 6.25) {                              // shuffle without turning our back on the enemy
             getNavigation().stop();
@@ -312,6 +322,14 @@ public class SoldierEntity extends PathfinderMob {
             getNavigation().stop();
             getMoveControl().setWantedPosition(goalX, slot.y, goalZ, pace.speedMod);
         }                                              // farther: the squad manager's pathfinding drives us
+
+        if (limitOn) {
+            double over = getX() * limDirX + getZ() * limDirZ - limDist;
+            if (over > 0.05) {
+                double back = Math.min(0.25, over * 0.6);
+                setDeltaMovement(getDeltaMovement().add(-limDirX * back, 0.0, -limDirZ * back));
+            }
+        }
 
         if (t != null) {
             double reach = unit.reach + 0.5;

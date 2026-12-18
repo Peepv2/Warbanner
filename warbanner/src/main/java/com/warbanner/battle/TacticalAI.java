@@ -98,7 +98,7 @@ final class TacticalAI {
                 - (occ ? 1.6 : 0.0)
                 - (attackingPressured(c, ctx) ? 2.2 : 0.0)
                 - (c.combatTarget == s ? 1.5 : 0.0)            // hit back at whoever is hitting me
-                - (mine ? 0.8 : 0.0);
+                - (mine ? 2.0 : 0.0);            // retain a valid target unless another foe is clearly better
     }
 
     // ------------------------------------------------------------------ bookkeeping

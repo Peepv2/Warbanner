@@ -90,7 +90,7 @@ public class RtsScreen extends Screen {
         cmds.add(new Cmd("Walk", RtsKeys.WALK, () -> sendPace(0), () -> activePace() == 0));
         cmds.add(new Cmd("Run", RtsKeys.RUN, () -> sendPace(1), () -> activePace() == 1));
         cmds.add(new Cmd("Charge", RtsKeys.CHARGE, () -> sendPace(2), () -> activePace() == 2));
-        cmds.add(new Cmd("Shove", RtsKeys.SHOVE, this::sendShove, () -> false));
+        cmds.add(new Cmd("Shove", RtsKeys.SHOVE, this::sendShove, this::activeShove));
     }
 
     private int activePace() {
@@ -101,6 +101,12 @@ public class RtsScreen extends Screen {
     private void sendShove() {
         if (ClientState.selected.isEmpty()) return;
         PacketDistributor.sendToServer(new OrderPayload(7, new ArrayList<>(ClientState.selected), 0, 0, 0, 0, 0, 0, 0));
+    }
+
+    private boolean activeShove() {
+        for (SquadInfo s : ClientState.squads)
+            if (ClientState.selected.contains(s.id()) && s.shoveReady() > 0) return true;
+        return false;
     }
 
     private void sendPace(int pace) {
@@ -350,7 +356,7 @@ public class RtsScreen extends Screen {
                         + "   Pace: " + Pace.of(f.pace()).label,
                 "Men " + men + "   Health " + (men > 0 ? hp / men : 0) + "%   Stamina " + (men > 0 ? st / men : 0) + "%",
                 "Confident " + c + "  Worried " + w + "  Shaken " + sh + "  Routing " + r,
-                shields > 0 ? "Shield push ready " + ready + "/" + shields + "  (J)" : "No shield-bearers",
+                shields > 0 ? "Shield push ready " + ready + "/" + shields + "  (" + RtsKeys.SHOVE.getTranslatedKeyMessage().getString() + ")" : "No shield-bearers",
         };
         int pw = 0;
         for (String l : lines) pw = Math.max(pw, this.font.width(l));
@@ -445,7 +451,7 @@ public class RtsScreen extends Screen {
         g.drawString(this.font, name, px + 24 - this.font.width(name) / 2, py + 52 - 1, PARCH);
 
         // orders panel: generated from the command list, with live key names
-        int cols = 3, bw = 46, bh = 15, gap = 3;
+        int cols = 4, bw = 46, bh = 15, gap = 3;
         int rows = (cmds.size() + cols - 1) / cols;
         int pw = cols * bw + (cols - 1) * gap + 10, ph = 14 + rows * (bh + gap) + 3;
         int panelX = vw - pw - 8, panelY = barTop + 8;
