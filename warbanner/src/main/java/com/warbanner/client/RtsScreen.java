@@ -445,7 +445,7 @@ public class RtsScreen extends Screen {
         g.drawString(this.font, name, px + 24 - this.font.width(name) / 2, py + 52 - 1, PARCH);
 
         // orders panel: generated from the command list, with live key names
-        int cols = 3, bw = 46, bh = 15, gap = 3;
+        int cols = 4, bw = 46, bh = 15, gap = 3;
         int rows = (cmds.size() + cols - 1) / cols;
         int pw = cols * bw + (cols - 1) * gap + 10, ph = 14 + rows * (bh + gap) + 3;
         int panelX = vw - pw - 8, panelY = barTop + 8;
