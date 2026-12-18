@@ -62,8 +62,8 @@ final class ContactLine {
 
                 if (advantage > 0.18 && !b.hold) b.yielding = true;
                 if (advantage < -0.18 && !a.hold) a.yielding = true;
-                if (advantage > 0.25) ASSIST_MULTIPLIERS.merge(a.id, 1.5, Math::max);
-                if (advantage < -0.25) ASSIST_MULTIPLIERS.merge(b.id, 1.5, Math::max);
+                if (advantage > 0.25) ASSIST_MULTIPLIERS.merge(a.id, 1.5, (oldValue, newValue) -> Math.max(oldValue, newValue));
+                if (advantage < -0.25) ASSIST_MULTIPLIERS.merge(b.id, 1.5, (oldValue, newValue) -> Math.max(oldValue, newValue));
 
                 applyBoundary(alive.get(a), line.nx, line.nz, plane, true);
                 applyBoundary(alive.get(b), line.nx, line.nz, plane, false);
@@ -89,7 +89,7 @@ final class ContactLine {
             double projection = s.getX() * nx + s.getZ() * nz;
             if (Math.abs(projection - plane) > FRONT_BAND) continue;
             double health = s.getMaxHealth() > 0 ? s.getHealth() / s.getMaxHealth() : 0.0;
-            double stamina = clamp(s.staminaFrac, 0.0, 1.0);
+            double stamina = clamp(SoldierStamina.fraction(s), 0.0, 1.0);
             double morale = clamp(s.morale / 100.0, 0.0, 1.0);
             power += 0.55 + stamina * 0.20 + morale * 0.15 + health * 0.10;
         }
