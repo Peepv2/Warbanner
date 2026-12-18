@@ -116,3 +116,13 @@ Not done: manual Rally order, commander rank/experience (leader influence uses v
 - Rallied men get their stamina floored to 45% so KCC lets them attack again.
 - Men stuck inside blocks are lifted out (checked every 0.5 s).
 - UI: icon scaled down (sword+shield for shieldmen), bars spaced, selected-squad detail panel.
+
+
+## Contact line and formation stability
+
+- Engaged squads establish a shared contact boundary. Front-rank soldiers can attack across a narrow overlap, but their movement goals and velocity are constrained so they do not walk through the opposing line.
+- The line advances slowly according to nearby front-rank numbers, stamina, morale, and health. The losing squad yields ground; Hold prevents the line from pushing that squad backward.
+- A decisive local advantage increases the winning squad's existing flank-assist budget. Men already on assist missions are not trapped by the contact boundary.
+- Engagement facing is locked to the selected enemy squad until that engagement ends or the target changes. Automatic threat-facing no longer wheels an engaged formation away from its front.
+- Slot holders remain assigned to their positions during both marching and contact; replacements occur only when a holder leaves the formed ranks or dies.
+- Use `/battle debug` to see active contact lines.
