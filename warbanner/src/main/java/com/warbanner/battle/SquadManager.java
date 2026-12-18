@@ -412,16 +412,14 @@ public class SquadManager {
         List<SoldierEntity> formed = new ArrayList<>(mine);
         formed.removeAll(free);
 
-        // On the march (no contact yet) every man keeps the slot he had, so ranks do not shuffle while the anchor moves.
-        // In contact, or after casualties, slots are handed out by proximity again so the nearest man fills a gap.
-        boolean marching = !sq.engaged;                // out of contact: nobody changes place unless a gap opens
+        // Keep slot ownership stable; a soldier is replaced only when he leaves the formed pool or dies.
         List<Vec3> slots = sq.formation.slots(formed.size(), sq.anchor, sq.yaw, sq.width);
         List<SoldierEntity> pool = new ArrayList<>(formed);
         List<SoldierEntity> idle = new ArrayList<>();
         boolean allSettled = true;
         for (int i = 0; i < slots.size(); i++) {
             Vec3 p = groundAt(level, slots.get(i));
-            SoldierEntity s = takeForSlot(pool, p, i, marching);
+            SoldierEntity s = takeForSlot(pool, p, i);
             if (s == null) break;
             pool.remove(s);
             s.slot = p;
@@ -453,7 +451,7 @@ public class SquadManager {
     }
 
     /** Keeps a soldier in his assigned slot so proximity changes do not make ranks swap places. */
-    private static SoldierEntity takeForSlot(List<SoldierEntity> pool, Vec3 p, int index, boolean marching) {
+    private static SoldierEntity takeForSlot(List<SoldierEntity> pool, Vec3 p, int index) {
         SoldierEntity nearest = nearestTo(pool, p);
         if (nearest == null) return null;
         // Keep the same soldier in each slot during both marching and contact. Reassign only when its holder
