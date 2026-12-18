@@ -89,7 +89,7 @@ final class TacticalAI {
         return s.avoidTarget != null && s.tickCount < s.avoidUntil && s.avoidTarget.equals(c.getUUID());
     }
 
-    /** A holder may leave his post only to intercept an enemy actively attacking a nearby ally. */
+    /** A nearby soldier may prioritize an enemy actively attacking a nearby ally. */
     private static boolean defendingAlly(SoldierEntity s, SoldierEntity foe) {
         if (!(foe.combatTarget instanceof SoldierEntity victim) || victim.team != s.team || victim == s) return false;
         // Do not pull a holder out of formation for a stale or distant target assignment.
@@ -110,6 +110,7 @@ final class TacticalAI {
                 - (occ ? 1.6 : 0.0)
                 - (attackingPressured(c, ctx) ? 2.2 : 0.0)
                 - (c.combatTarget == s ? 1.5 : 0.0)            // hit back at whoever is hitting me
+                - (defendingAlly(s, c) ? 3.0 : 0.0)              // intercept a foe attacking a nearby ally
                 - (mine ? 2.0 : 0.0);            // retain a valid target unless another foe is clearly better
     }
 
@@ -151,8 +152,11 @@ final class TacticalAI {
         double bs = Double.MAX_VALUE;
         for (SoldierEntity c : threats) {
             if (!c.isAlive() || blocked(s, c)) continue;
+            boolean intercept = defendingAlly(s, c);
             double d = Math.sqrt(Math.min(c.distanceToSqr(slotPos), c.distanceToSqr(s)));
-            if (d > limit) continue;
+            double allowed = intercept && !(s.tickCount < s.recoverUntil && s.staminaFrac < 0.35f)
+                    ? Math.max(limit, 6.5) : limit;
+            if (d > allowed) continue;
             double sc = score(s, c, d, ctx, ratio);
             if (sc < bs) { bs = sc; best = c; }
         }
