@@ -330,7 +330,8 @@ public class SoldierEntity extends PathfinderMob {
                 goalZ -= (projection - limDist) * limDirZ;
             }
         }
-        double dx = goalX - getX(), dz = goalZ - getZ(), d2 = dx * dx + dz * dz;
+        double dx = goalX - getX(), dy = slot.y - getY(), dz = goalZ - getZ();
+        double d2 = dx * dx + dy * dy + dz * dz;
         if (d2 <= 0.25) {                              // stop only when actually at the assigned position
             getNavigation().stop();
             setDeltaMovement(0.0, getDeltaMovement().y, 0.0);
