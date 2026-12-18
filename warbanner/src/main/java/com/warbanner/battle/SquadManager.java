@@ -466,9 +466,13 @@ public class SquadManager {
             s.slotIndex = i;
             s.slotYaw = sq.yaw;
 
-            SoldierEntity best = sq.regrouping ? null : TacticalAI.pickDirect(s, p, threats, ctx, ratio);
+            // A regrouping formation keeps withdrawing, but men still defend themselves against nearby pursuers.
+            // Do not let the whole squad turn around and re-engage at range.
+            List<SoldierEntity> immediateThreats = sq.regrouping
+                    ? threats.stream().filter(c -> c.distanceToSqr(s) <= sq(s.unit.reach + 1.5)).toList()
+                    : threats;
+            SoldierEntity best = TacticalAI.pickDirect(s, p, immediateThreats, ctx, ratio);
             if (sq.regrouping) {
-                s.combatTarget = null;
                 s.assistTarget = null;
                 s.assistVia = null;
             }
