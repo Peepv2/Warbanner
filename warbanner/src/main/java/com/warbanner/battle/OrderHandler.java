@@ -49,7 +49,7 @@ public class OrderHandler {
         }
         if (o.kind() == 4) {                       // halt: stop fighting, regroup where we stand
             for (Squad s : squads) {
-                s.attackTarget = 0; s.engaged = false; s.goal = null;
+                s.attackTarget = 0; s.engaged = false; s.engagedTarget = 0; s.yielding = false; s.goal = null;
                 s.anchor = s.centroid != null ? s.centroid : s.anchor; s.settled = false;
             }
             return;
@@ -88,7 +88,7 @@ public class OrderHandler {
             Squad s = squads.get(k);
             s.attackTarget = 0;
             s.settled = false;
-            s.engaged = false;
+            s.engaged = false; s.engagedTarget = 0; s.yielding = false;
             s.goal = layout.get(k).anchor();               // the anchor marches there at the squad's pace
             s.goalYaw = layout.get(k).yaw();
             if (layout.get(k).width() > 0) s.width = layout.get(k).width();
