@@ -98,3 +98,7 @@ Tuning: Fatigue.java, Morale.java, warbanner.json.
 - Squad "broken" (chat message) = half or more of the men running. Men running no longer count as threats and do not drag the squad centroid.
 - HUD: each card has a 1 px average-morale line and a segmented bar (confident+steady / worried / shaken / routing counts), "R<n>" when men are running, red wash if half have broken. /battle debug prints the same counts.
 Not done: manual Rally order, commander rank/experience (leader influence uses veterancy only), a config file for the thresholds, morale persistence in saved soldier data (morale was never saved), per-soldier bars above heads (the glow outline marks routers instead).
+
+## Stage 4.5b: no more circling, calmer repositioning (UNTESTED)
+- Circling: the flank/assist spot was measured from the foe's facing, and a foe fighting his attacker turns to face him, so each man chased a "behind him" spot that kept moving (two men orbiting). The spot is now a fixed world bearing picked once when the man joins the fight (TacticalAI.ringWorld, SoldierEntity.assistBearing).
+- Spinning while repositioning: out of contact, men now keep their formation slot unless a gap opens (before, they were re-dealt by proximity every update and swapped places); in contact the hold-your-place margin is wider (3.5 blocks); a man at his post turns to the formation's facing at 12 deg/tick instead of snapping.
