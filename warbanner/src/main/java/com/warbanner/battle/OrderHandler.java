@@ -19,7 +19,7 @@ public class OrderHandler {
     /** A changed formation shape gives every soldier a new nearest slot; keep indices only while geometry is unchanged. */
     private static void invalidateSlotAssignments(ServerPlayer player, Squad squad) {
         for (UUID id : squad.members) {
-            if (player.level().getEntity(id) instanceof SoldierEntity soldier) soldier.slotIndex = -1;
+            if (player.serverLevel().getEntity(id) instanceof SoldierEntity soldier) soldier.slotIndex = -1;
         }
     }
 
