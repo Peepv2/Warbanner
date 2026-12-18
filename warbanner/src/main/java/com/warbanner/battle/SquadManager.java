@@ -217,7 +217,7 @@ public class SquadManager {
             }
             Squad tsq = sq.attackTarget != 0 ? SQUADS.get(sq.attackTarget) : null;
             List<SoldierEntity> enemies = tsq != null ? alive.get(tsq) : null;
-            boolean hasTarget = tsq != null && enemies != null && !enemies.isEmpty() && tsq.centroid != null;
+            boolean hasTarget = !sq.regrouping && tsq != null && enemies != null && !enemies.isEmpty() && tsq.centroid != null;
 
             // hostile soldiers close by (men who are already running away are no longer a threat)
             List<SoldierEntity> threats = new ArrayList<>();
@@ -241,7 +241,12 @@ public class SquadManager {
             boolean broken = sq.routingN * 2 >= everyone.size();
             if (broken != sq.routed) {
                 sq.routed = broken;
-                if (!broken) beginRegroup(level, sq);
+                if (!broken) {
+                    beginRegroup(level, sq);
+                    hasTarget = false;
+                    tsq = null;
+                    enemies = null;
+                }
                 notifyOwner(server, sq, broken
                         ? "Squad #" + sq.id + " has broken! (" + sq.routingN + " of " + everyone.size() + " running)"
                         : "Squad #" + sq.id + " is regrouping away from the enemy.");
