@@ -292,7 +292,44 @@ public class SquadManager {
         }
     }
 
-    /** Disengage after the squad rallies and give it room to reform before it fights again. */
+    /** Finds room to reform without choosing a destination directly behind another enemy squad. */
+    private static Vec3 regroupDestination(ServerLevel level, Squad sq, Vec3 away) {
+        Vec3 best = null;
+        double bestScore = -Double.MAX_VALUE;
+        double[] distances = {28.0, 36.0, 44.0};
+        double[] angles = {0.0, 0.35, -0.35, 0.70, -0.70, 1.05, -1.05, Math.PI};
+        for (double distance : distances) {
+            for (double angle : angles) {
+                double cos = Math.cos(angle), sin = Math.sin(angle);
+                double dx = away.x * cos - away.z * sin;
+                double dz = away.x * sin + away.z * cos;
+                Vec3 candidate = groundAt(level, sq.centroid.add(dx * distance, 0, dz * distance));
+                if (Math.abs(candidate.y - sq.centroid.y) > 6.0) continue;
+
+                BlockPos feet = BlockPos.containing(candidate);
+                BlockPos below = feet.below();
+                if (level.getFluidState(feet).isEmpty() == false
+                        || !level.getBlockState(below).isFaceSturdy(level, below, net.minecraft.core.Direction.UP)
+                        || !level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
+                        || !level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty())
+                    continue;
+
+                double nearestEnemy = Double.MAX_VALUE;
+                for (Squad other : SQUADS.values()) {
+                    if (other.team == sq.team || other.dimension != sq.dimension || other.centroid == null) continue;
+                    nearestEnemy = Math.min(nearestEnemy,
+                            candidate.subtract(other.centroid).horizontalDistanceSqr());
+                }
+                double score = (nearestEnemy == Double.MAX_VALUE ? 0.0 : Math.sqrt(nearestEnemy))
+                        + distance * 0.12 - Math.abs(candidate.y - sq.centroid.y) * 2.0
+                        + (dx * away.x + dz * away.z) * 8.0;
+                if (score > bestScore) { bestScore = score; best = candidate; }
+            }
+        }
+        return best != null ? best : groundAt(level, sq.centroid.add(away.scale(36.0)));
+    }
+
+    /** Disengage after the squad rallies and give it enough room to reform before it fights again. */
     private static void beginRegroup(ServerLevel level, Squad sq) {
         Squad enemy = nearestEnemySquad(sq, 90.0);
         Vec3 away;
@@ -305,7 +342,7 @@ public class SquadManager {
         double len = Math.sqrt(away.horizontalDistanceSqr());
         if (len < 1.0e-4) away = new Vec3(0, 0, -1);
         else away = new Vec3(away.x / len, 0, away.z / len);
-        Vec3 retreat = groundAt(level, sq.centroid.add(away.scale(18.0)));
+        Vec3 retreat = regroupDestination(level, sq, away);
         sq.attackTarget = 0;
         sq.engaged = false;
         sq.engagedTarget = 0;
