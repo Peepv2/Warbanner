@@ -128,7 +128,7 @@ final class Rout {
             if (!level.noBlockCollision(s, swept) || !level.noBlockCollision(s, landing) || enemyInLane) continue;
 
             s.getNavigation().stop();
-            s.getMoveControl().setWantedPosition(s.getX() + dx * 4.0, ground.y, s.getZ() + dz * 4.0, speed);
+            s.getMoveControl().setWantedPosition(s.getX() + dx * probe, ground.y, s.getZ() + dz * probe, speed);
             return true;
         }
         s.getMoveControl().setWantedPosition(s.getX(), s.getY(), s.getZ(), 0.0);
