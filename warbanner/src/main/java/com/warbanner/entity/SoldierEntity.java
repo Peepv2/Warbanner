@@ -1,0 +1,288 @@
+package com.warbanner.entity;
+
+import com.warbanner.WarBanner;
+import com.warbanner.battle.CombatService;
+import com.warbanner.battle.CombatState;
+import com.warbanner.battle.Pace;
+import com.warbanner.battle.SquadManager;
+import com.warbanner.battle.UnitType;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.DyedItemColor;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.ItemAbilities;
+
+import java.util.UUID;
+
+/**
+ * Lightweight follower. Tactical state lives on the Squad; this class only fights and holds its slot.
+ */
+public class SoldierEntity extends PathfinderMob {
+
+    private static final int[] TEAM_COLOR = {0xAA2222, 0x2244AA};
+
+    /** Synced to clients so the model can animate each attack phase. */
+    private static final EntityDataAccessor<Integer> PHASE =
+            SynchedEntityData.defineId(SoldierEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> PHASE_LENGTH =
+            SynchedEntityData.defineId(SoldierEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> ATTACK_STYLE =
+            SynchedEntityData.defineId(SoldierEntity.class, EntityDataSerializers.INT);
+
+    /** KCC's configured attack_distance for soldiers (data/kingdom_come_combat/.../ai/warbanner.json). */
+    public static final double KCC_ATTACK_DISTANCE = 2.2;
+    /** How far a holding man may step out of his place to strike someone who is attacking him. */
+    public static final double HOLD_COUNTER_LEASH = 1.1;
+    public static final int OVERHEAD = 0, SLASH_RIGHT = 1, SLASH_LEFT = 2, THRUST = 3;
+
+    public UnitType unit = UnitType.SWORDSMAN;
+    public int team;
+    public int squadId = -1;
+    /** Formation slot assigned by the SquadManager (null while fighting). */
+    public Vec3 slot;
+    public float slotYaw;
+    /** Nearest foe this man can reach from his place in the ranks. */
+    public LivingEntity combatTarget;
+    public SoldierEntity guardingAgainst;  // whose blow this man is ready to parry
+    public int morale = 50;                // 0-100
+    public boolean hold = false;
+
+    // ---- tactical state, written by SquadManager / TacticalAI (server only)
+    public Pace pace = Pace.WALK;          // movement order currently applied to this man
+    public float staminaFrac = 1f;         // 0..1, refreshed each squad update
+    public boolean tired;                  // too winded to leave the ranks
+    // ---- individual morale / routing (see Morale, Rout)
+    public boolean routing;                // broken: running away, takes no orders and does not fight
+    public int routStart;                  // tickCount when he broke
+    public int rallyLockUntil;             // cannot be routed again before this tickCount (unless morale collapses)
+    public int recoverUntil;               // after rallying he only fights what is on him until this tickCount
+    public Vec3 fleeGoal;                  // where he is running to
+    public int fleeRepath;                 // tickCount at which he may pick a new flight goal
+    public Vec3 lastFleePos;               // for stuck detection
+    public int lastFleeCheck;
+    public int lastFlankShock;             // tickCount of the last morale hit for being hit from behind / the side
+    /** 0..1 experience hook: veterans resist panic and are better leaders. Nothing awards it yet (future stage). */
+    public float veterancy = 0f;
+    public boolean underAttack;            // an enemy is hitting this man right now (refreshed each squad update)
+    public int slotIndex = -1;             // which formation slot he held last update (keeps ranks stable)
+    public LivingEntity assistTarget;      // foe he left the line to help against, null = holding his slot
+    public double assistAngle;             // where around that foe he stands (0 = in front of the foe, PI = behind)
+    public int stareTicks;                 // ticks spent at his post but short of his foe
+    public UUID avoidTarget;               // a foe he could not get at; pick someone else for a while
+    public int avoidUntil;
+    public Vec3 assistVia;                 // waypoint beside the enemy line he is circling round to reach a flank/rear spot
+    public int assistViaUntil;             // tickCount after which he gives up on the waypoint
+
+    // ---- combat, driven by CombatService
+    public float stamina = CombatService.MAX_STAMINA;
+    public int phaseTimer;
+    public int attackCooldown;
+    public boolean heavyAttack;
+    public LivingEntity swingTarget;       // locked in when the windup starts
+    private boolean enemyNear;
+
+    private int clientPhaseStart;          // client only: tickCount when the current phase began
+
+    public SoldierEntity(EntityType<? extends SoldierEntity> type, Level level) {
+        super(type, level);
+        setPersistenceRequired();
+        this.xpReward = 0;
+    }
+
+    public static AttributeSupplier.Builder createAttributes() {
+        return Mob.createMobAttributes()
+                .add(Attributes.MAX_HEALTH, 20.0)
+                .add(Attributes.MOVEMENT_SPEED, 0.25)
+                .add(Attributes.FOLLOW_RANGE, 32.0)
+                .add(Attributes.ATTACK_DAMAGE, 1.0)
+                .add(Attributes.ATTACK_SPEED, 4.0);   // weapons (modded too) lower this, which lengthens the windup
+    }
+
+    @Override
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(PHASE, CombatState.IDLE.ordinal());
+        builder.define(PHASE_LENGTH, 1);
+        builder.define(ATTACK_STYLE, OVERHEAD);
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (PHASE.equals(key)) clientPhaseStart = tickCount;
+    }
+
+    public CombatState phase() { return CombatState.values()[entityData.get(PHASE)]; }
+    public int attackStyle() { return entityData.get(ATTACK_STYLE); }
+    public void setAttackStyle(int style) { entityData.set(ATTACK_STYLE, style); }
+
+    public void setPhase(CombatState state, int ticks) {
+        phaseTimer = ticks;
+        entityData.set(PHASE_LENGTH, Math.max(1, ticks));
+        entityData.set(PHASE, state.ordinal());
+    }
+
+    /** 0..1 progress through the current phase, for animation. */
+    public float phaseProgress(float ageInTicks) {
+        return Mth.clamp((ageInTicks - clientPhaseStart) / entityData.get(PHASE_LENGTH), 0f, 1f);
+    }
+
+    /** Sets stats and equipment. Armor/weapon attributes then come from the items themselves. */
+    public void applyUnit(UnitType u, int team) {
+        this.unit = u; this.team = team;
+        this.stamina = CombatService.MAX_STAMINA;
+        this.morale = 50;
+        getAttribute(Attributes.MAX_HEALTH).setBaseValue(u.health);
+        getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(u.speed);
+        setHealth(u.health);
+        ItemStack cap = new ItemStack(Items.LEATHER_HELMET);   // team-coloured cap identifies sides at a glance
+        cap.set(DataComponents.DYED_COLOR, new DyedItemColor(TEAM_COLOR[Math.floorMod(team, TEAM_COLOR.length)], false));
+        setItemSlot(EquipmentSlot.HEAD, cap);
+        setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(u.mainHand));
+        if (u.offHand != null) setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(u.offHand));
+        if (u.chest != null) setItemSlot(EquipmentSlot.CHEST, new ItemStack(u.chest));
+        if (u.legs != null) setItemSlot(EquipmentSlot.LEGS, new ItemStack(u.legs));
+        for (EquipmentSlot s : EquipmentSlot.values()) setDropChance(s, 0f);
+    }
+
+    public boolean hasShield() {
+        return getOffhandItem().canPerformAction(ItemAbilities.SHIELD_BLOCK);
+    }
+
+    /** Vanilla shields negate 100% of frontal damage. CombatEvents handles blocking instead. */
+    @Override
+    public boolean isDamageSourceBlocked(DamageSource source) {
+        return WarBanner.kingdomCombat() && super.isDamageSourceBlocked(source);
+    }
+
+    /** Heavy infantry barely move when struck; a staggered man gives a little ground. */
+    @Override
+    public void knockback(double strength, double x, double z) {
+        double scale = phase() == CombatState.STAGGERED ? 0.3 : (hold || isBlocking()) ? 0.0 : 0.1;
+        super.knockback(strength * scale, x, z);
+    }
+
+    /** Soldiers never shove each other or the player; formation slots stay exact. */
+    @Override
+    public boolean isPushable() { return false; }
+
+    @Override
+    public boolean removeWhenFarAway(double distance) { return false; }
+
+    /** Distance he stands from his foe. Capped in KCC mode so he is inside the range its AI attacks from. */
+    public static double standOff(UnitType u) {
+        double w = Math.max(1.3, u.reach * 0.85);
+        return WarBanner.kingdomCombat() ? Math.min(w, KCC_ATTACK_DISTANCE * 0.9) : w;
+    }
+
+    /** How far he may leave his place to strike: looser when charging, tight when holding or winded. */
+    public double leash() {
+        if (hold) return underAttack && !tired ? HOLD_COUNTER_LEASH : 0.2;   // holders step out a little to hit back
+        return tired ? Math.min(pace.leash, 0.9) : pace.leash;
+    }
+
+    private void updateShield() {
+        if (!hasShield()) return;
+        if (tickCount % 10 == 0) {
+            enemyNear = !level().getEntitiesOfClass(SoldierEntity.class, getBoundingBox().inflate(7.0D),
+                    e -> e.isAlive() && e.team != team).isEmpty();
+        }
+        boolean targetNear = combatTarget != null && combatTarget.isAlive()
+                && distanceToSqr(combatTarget) <= (unit.reach + 4.0) * (unit.reach + 4.0);
+        CombatState p = phase();
+        boolean want = (enemyNear || targetNear) && (p == CombatState.IDLE || p == CombatState.GUARD)
+                && stamina > CombatService.STAMINA_EXHAUSTED_THRESHOLD;
+        if (want && !isUsingItem()) startUsingItem(InteractionHand.OFF_HAND);
+        else if (!want && isUsingItem()) stopUsingItem();
+    }
+
+    private void face(LivingEntity t) {
+        float yaw = (float) (Mth.atan2(t.getZ() - getZ(), t.getX() - getX()) * Mth.RAD_TO_DEG) - 90f;
+        setYRot(Mth.approachDegrees(getYRot(), yaw, 20f));
+        setYBodyRot(getYRot());
+        setYHeadRot(getYRot());
+    }
+
+    @Override
+    public void aiStep() {
+        // cancel any path the combat AI set, so a man in the ranks cannot run off after a foe
+        if (!level().isClientSide && slot != null && distanceToSqr(slot) <= 36.0) getNavigation().stop();
+        super.aiStep();
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (level().isClientSide) return;
+        if (tickCount % 40 == 0 && !SquadManager.isSoldier(getUUID())) { discard(); return; }
+
+        if (WarBanner.kingdomCombat()) {
+            if (getTarget() != combatTarget) setTarget(combatTarget);   // its AI fights whoever we assign
+        } else {
+            CombatService.tick(this);
+            updateShield();
+        }
+
+        if (phase() == CombatState.STAGGERED) {       // reeling: no walking, no attacking
+            getNavigation().stop();
+            return;
+        }
+
+        LivingEntity t = combatTarget;
+        if (t != null && (!t.isAlive() || t.level() != level())) { combatTarget = null; t = null; }
+        if (assistTarget != null && (!assistTarget.isAlive() || assistTarget.level() != level())) assistTarget = null;
+        if (slot == null) return;                      // routing: the squad manager drives us
+
+        // standing at his post but still short of his foe: tells the squad AI to give him another one
+        if (t != null && assistVia == null && distanceToSqr(slot) < 4.0 && distanceToSqr(t) > (unit.reach + 0.9) * (unit.reach + 0.9)) stareTicks++;
+        else stareTicks = 0;
+
+        double goalX = slot.x, goalZ = slot.z;
+        if (t != null) {
+            getLookControl().setLookAt(t, 30f, 30f);
+            // footwork: step in to strike, fall back into rank while recovering, never leave the slot by much
+            if (phase() != CombatState.RECOVERY && assistVia == null) {
+                double vx = slot.x - t.getX(), vz = slot.z - t.getZ(), len = Math.sqrt(vx * vx + vz * vz);
+                if (len > 1e-4) {
+                    double want = standOff(unit);
+                    double step = Mth.clamp(len - want, 0.0, leash());
+                    goalX -= vx / len * step;
+                    goalZ -= vz / len * step;
+                }
+            }
+        }
+
+        double dx = goalX - getX(), dz = goalZ - getZ(), d2 = dx * dx + dz * dz;
+        if (d2 <= 6.25) {                              // shuffle without turning our back on the enemy
+            getNavigation().stop();
+            double d = Math.sqrt(d2), v = Math.min(pace.closeSpeed, d * 0.35);
+            if (d > 0.05) setDeltaMovement(dx / d * v, getDeltaMovement().y, dz / d * v);
+            else setDeltaMovement(0, getDeltaMovement().y, 0);
+            if (t != null) face(t);
+            else { setYRot(slotYaw); setYBodyRot(slotYaw); setYHeadRot(slotYaw); }
+        } else if (d2 <= 36.0) {                       // catching up
+            getNavigation().stop();
+            getMoveControl().setWantedPosition(goalX, slot.y, goalZ, pace.speedMod);
+        }                                              // farther: the squad manager's pathfinding drives us
+
+        if (t != null) {
+            double reach = unit.reach + 0.5;
+            if (!WarBanner.kingdomCombat() && distanceToSqr(t) <= reach * reach) CombatService.tryAttack(this, t);
+        }
+    }
+}

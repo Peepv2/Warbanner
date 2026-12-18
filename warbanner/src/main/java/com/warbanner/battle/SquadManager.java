@@ -1,0 +1,472 @@
+package com.warbanner.battle;
+
+import com.warbanner.WarBanner;
+import com.warbanner.entity.SoldierEntity;
+import com.warbanner.net.SquadInfo;
+import com.warbanner.net.SquadSyncPayload;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.util.*;
+import java.util.function.UnaryOperator;
+
+@EventBusSubscriber(modid = WarBanner.MODID)
+public class SquadManager {
+    private static final Map<Integer, Squad> SQUADS = new LinkedHashMap<>();
+    private static final Set<UUID> SOLDIERS = new HashSet<>();
+    private static final Map<UUID, Integer> SELECTION = new HashMap<>();
+    private static int nextId = 1;
+
+    private static final double ENGAGE_RADIUS = 18.0;   // idle squads auto-engage enemies this close
+    private static final double MARCH_RADIUS = 26.0;    // beyond this a ordered attack advances in formation
+
+    public static boolean isSoldier(UUID id) { return SOLDIERS.contains(id); }
+    public static Collection<Squad> all() { return SQUADS.values(); }
+    public static Squad get(int id) { return SQUADS.get(id); }
+
+    public static void select(UUID player, int squadId) { SELECTION.put(player, squadId); }
+    public static Squad selected(UUID player) {
+        Integer id = SELECTION.get(player);
+        return id == null ? null : SQUADS.get(id);
+    }
+
+    public static Squad squadOf(UUID soldier) {
+        for (Squad s : SQUADS.values()) if (s.members.contains(soldier)) return s;
+        return null;
+    }
+
+    public static boolean canCommand(ServerPlayer p, Squad s) {
+        return (s.owner != null && s.owner.equals(p.getUUID())) || p.hasPermissions(2);
+    }
+
+    public static Squad create(ServerLevel level, int team, int count, Vec3 anchor, float yaw, Formation f,
+                               UUID owner, UnitType unit) {
+        Squad squad = new Squad(nextId++, team, level.dimension(), anchor, yaw, f);
+        squad.owner = owner;
+        squad.centroid = anchor;
+        squad.unit = unit;
+        SQUADS.put(squad.id, squad);
+        for (Vec3 slot : f.slots(count, anchor, yaw)) {
+            SoldierEntity s = WarBanner.SOLDIER.get().create(level);
+            if (s == null) continue;
+            Vec3 p = groundAt(level, slot);
+            s.moveTo(p.x, p.y, p.z, yaw, 0);
+            s.setYHeadRot(yaw);
+            s.setYBodyRot(yaw);
+            s.applyUnit(unit, team);
+            squad.members.add(s.getUUID());
+            SOLDIERS.add(s.getUUID());
+            level.addFreshEntity(s);
+        }
+        return squad;
+    }
+
+    public static void remove(MinecraftServer server, int id) {
+        Squad sq = SQUADS.remove(id);
+        if (sq == null) return;
+        ServerLevel lvl = server.getLevel(sq.dimension);
+        for (UUID u : sq.members) {
+            SOLDIERS.remove(u);
+            if (lvl != null) { Entity e = lvl.getEntity(u); if (e != null) e.discard(); }
+        }
+    }
+
+    public static void clearAll(MinecraftServer server) {
+        for (Integer id : new ArrayList<>(SQUADS.keySet())) remove(server, id);
+    }
+
+    static Vec3 groundAt(ServerLevel level, Vec3 p) {
+        BlockPos bp = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, BlockPos.containing(p.x, 0, p.z));
+        return new Vec3(p.x, bp.getY(), p.z);
+    }
+
+    @SubscribeEvent
+    public static void onDeath(LivingDeathEvent e) {
+        if (!(e.getEntity() instanceof SoldierEntity s)) return;
+        Morale.onDeath(s, e.getSource());
+        UUID u = s.getUUID();
+        SOLDIERS.remove(u);
+        for (Squad sq : SQUADS.values()) sq.members.remove(u);
+    }
+
+    static Squad nearestEnemySquad(Squad sq, double radius) {
+        Squad best = null; double bd = radius * radius;
+        for (Squad o : SQUADS.values()) {
+            if (o.team == sq.team || o.dimension != sq.dimension || o.centroid == null) continue;
+            double d = o.centroid.subtract(sq.centroid).horizontalDistanceSqr();
+            if (d < bd) { bd = d; best = o; }
+        }
+        return best;
+    }
+
+    private static final int UPDATE_TICKS = 5;
+
+    private static void notifyOwner(MinecraftServer server, Squad sq, String text) {
+        if (sq.owner == null) return;
+        ServerPlayer p = server.getPlayerList().getPlayer(sq.owner);
+        if (p != null) p.sendSystemMessage(Component.literal(text));
+    }
+
+    /**
+     * Degrees per squad update the formation may turn. Limited so the man on the outside of the line is never asked to
+     * move faster than the squad's pace while the line wheels (the old fixed 12 deg made wide lines sprint round).
+     */
+    private static float turnRate(Squad sq, int men, Pace pace) {
+        int w = sq.formation == Formation.WEDGE ? (int) Math.sqrt(2.0 * men) : Math.min(sq.effectiveWidth(), Math.max(1, men));
+        double half = Math.max(1.5, w * Formation.SPACING / 2.0);
+        double perUpdate = pace.anchorStep * UPDATE_TICKS;
+        return (float) Mth.clamp(Math.toDegrees(0.9 * perUpdate / half), 2.0, 12.0);
+    }
+
+    @SubscribeEvent
+    public static void onTick(ServerTickEvent.Post e) {
+        MinecraftServer server = e.getServer();
+        if (server.getTickCount() % UPDATE_TICKS != 0) return;   // 4 Hz squad update
+
+        // ---- pass 1: resolve loaded soldiers, prune, centroid, health
+        Map<Squad, List<SoldierEntity>> alive = new HashMap<>();
+        Iterator<Squad> it = SQUADS.values().iterator();
+        while (it.hasNext()) {
+            Squad sq = it.next();
+            ServerLevel level = server.getLevel(sq.dimension);
+            if (level == null) continue;
+            List<SoldierEntity> list = new ArrayList<>();
+            sq.members.removeIf(u -> {
+                Entity en = level.getEntity(u);
+                if (en instanceof SoldierEntity s && s.isAlive()) { list.add(s); return false; }
+                if (en == null) return false;   // unloaded chunk: keep
+                SOLDIERS.remove(u);
+                return true;
+            });
+            if (sq.members.isEmpty()) { it.remove(); continue; }
+            if (!list.isEmpty()) {
+                double cx = 0, cy = 0, cz = 0; float hp = 0, maxHp = 0;
+                double totalMorale = 0;
+                boolean anyHeld = false;
+                for (SoldierEntity a : list) if (!a.routing) anyHeld = true;
+                int held = 0;
+                for (SoldierEntity a : list) {
+                    hp += a.getHealth(); maxHp += a.getMaxHealth();
+                    totalMorale += a.morale;
+                    if (a.routing && anyHeld) continue;        // men running away do not drag the squad's centre with them
+                    cx += a.getX(); cy += a.getY(); cz += a.getZ(); held++;
+                }
+                sq.centroid = new Vec3(cx / held, cy / held, cz / held);
+                if (sq.leader == null || list.stream().noneMatch(a -> a.getUUID().equals(sq.leader)))
+                    sq.leader = list.get(0).getUUID();         // squad leader: first living man, replaced when he falls
+                sq.healthPct = maxHp > 0 ? Math.round(100f * hp / maxHp) : 100;
+                sq.morale = list.size() > 0 ? (int) (totalMorale / list.size()) : 0;
+            } else {
+                sq.centroid = sq.anchor;
+            }
+
+            // (routing is individual now: see Morale.update in pass 2)
+            alive.put(sq, list);
+        }
+
+        // ---- pass 2: engagement decisions and movement
+        TacticalAI.Context ctx = TacticalAI.begin(alive.values());
+        for (Squad sq : SQUADS.values()) {
+            List<SoldierEntity> mine = alive.get(sq);
+            ServerLevel level = server.getLevel(sq.dimension);
+            if (mine == null || level == null) continue;
+
+            if (sq.attackTarget != 0 && !SQUADS.containsKey(sq.attackTarget)) {   // target destroyed: regroup here
+                sq.attackTarget = 0; sq.settled = false; sq.goal = null;
+                if (!sq.engaged) sq.anchor = sq.centroid;      // an engaged line reforms where it stands
+            }
+            if (sq.attackTarget == 0 && sq.settled && sq.goal == null && !sq.hold) {   // idle squads defend themselves
+                Squad near = nearestEnemySquad(sq, ENGAGE_RADIUS);
+                if (near != null) sq.attackTarget = near.id;
+            }
+            Squad tsq = sq.attackTarget != 0 ? SQUADS.get(sq.attackTarget) : null;
+            List<SoldierEntity> enemies = tsq != null ? alive.get(tsq) : null;
+            boolean hasTarget = tsq != null && enemies != null && !enemies.isEmpty() && tsq.centroid != null;
+
+            // hostile soldiers close by (men who are already running away are no longer a threat)
+            List<SoldierEntity> threats = new ArrayList<>();
+            for (Squad o : SQUADS.values()) {
+                if (o.team == sq.team || o.dimension != sq.dimension || o.centroid == null) continue;
+                if (o.centroid.subtract(sq.centroid).horizontalDistanceSqr() > 30.0 * 30.0) continue;
+                List<SoldierEntity> ol = alive.get(o);
+                if (ol != null) for (SoldierEntity x : ol) if (!x.routing) threats.add(x);
+            }
+
+            // individual morale: every man breaks or rallies on his own; the broken run, the rest carry on
+            List<SoldierEntity> everyone = mine;
+            for (SoldierEntity s : everyone) s.staminaFrac = SoldierStamina.fraction(s);
+            Morale.update(sq, everyone, threats, server.getTickCount() % 40 == 0, ctx);
+            mine = new ArrayList<>();
+            for (SoldierEntity s : everyone) {
+                if (s.routing) Rout.flee(level, s, threats, sq);
+                else mine.add(s);
+            }
+            Morale.countStages(sq, everyone);
+            boolean broken = sq.routingN * 2 >= everyone.size();
+            if (broken != sq.routed) {
+                sq.routed = broken;
+                notifyOwner(server, sq, broken
+                        ? "Squad #" + sq.id + " has broken! (" + sq.routingN + " of " + everyone.size() + " running)"
+                        : "Squad #" + sq.id + " is holding again.");
+            }
+            if (mine.isEmpty()) continue;                      // everyone has fled
+
+            // movement order in force: what the squad can actually sustain, given how tired it is
+            Pace eff = resolvePace(sq, mine);
+            float avgStamina = sq.staminaPct / 100f;
+
+            double dist = hasTarget ? Math.sqrt(tsq.centroid.subtract(sq.centroid).horizontalDistanceSqr()) : 0;
+            if (hasTarget && dist <= MARCH_RADIUS) {
+                sq.goal = null;
+                advanceLine(sq, mine, tsq, enemies, eff);   // ENGAGE: the whole formation closes, ranks intact
+            } else {
+                sq.engaged = false;
+                if (hasTarget) {                           // MARCH: advance in formation toward the enemy
+                    Vec3 dir = tsq.centroid.subtract(sq.centroid);
+                    double len = Math.sqrt(dir.horizontalDistanceSqr());
+                    if (len > 1) {
+                        dir = new Vec3(dir.x / len, 0, dir.z / len);
+                        sq.goal = tsq.centroid.subtract(dir.scale(16));
+                        sq.yaw = (float) (Mth.atan2(-dir.x, dir.z) * Mth.RAD_TO_DEG);
+                        sq.goalYaw = sq.yaw;
+                    }
+                }
+                advanceToGoal(sq, mine, eff);
+            }
+            if (sq.goal != null) sq.settled = false;
+
+            // wheel to face men who are hitting the flank or rear
+            if (!sq.hold && sq.goal == null) {
+                float heading = TacticalAI.threatHeading(sq, threats, sq.centroid);
+                if (!Float.isNaN(heading) && Math.abs(Mth.wrapDegrees(heading - sq.yaw)) > 55f)
+                    sq.yaw = Mth.approachDegrees(sq.yaw, heading, Math.min(4f, turnRate(sq, mine.size(), eff)));
+            }
+
+            holdRanks(level, sq, mine, threats, ctx, eff, avgStamina);
+            drainStamina(mine);
+        }
+    }
+
+    /**
+     * What pace the squad can really hold. A squad whose men are spent walks until they have caught their breath;
+     * a charge that has burned most of the stamina drops to a run. Also refreshes each man's stamina reading.
+     */
+    private static Pace resolvePace(Squad sq, List<SoldierEntity> mine) {
+        float sum = 0;
+        for (SoldierEntity s : mine) { s.staminaFrac = SoldierStamina.fraction(s); sum += s.staminaFrac; }
+        float avg = mine.isEmpty() ? 1f : sum / mine.size();
+        sq.staminaPct = Math.round(avg * 100f);
+
+        if (sq.winded && avg >= 0.40f) sq.winded = false;
+        if (!sq.winded && avg <= 0.10f) sq.winded = true;
+        Pace eff = sq.pace;
+        if (sq.winded) eff = Pace.WALK;
+        else if (eff == Pace.CHARGE && avg < 0.30f) eff = Pace.RUN;
+        sq.effPace = eff;
+
+        for (SoldierEntity s : mine) {
+            s.tired = s.staminaFrac < 0.20f;
+            Fatigue.applySpeed(s);
+            s.pace = eff != Pace.WALK && s.staminaFrac < 0.08f ? Pace.WALK : eff;   // an exhausted man falls behind
+            if (s.tickCount < s.recoverUntil && s.pace == Pace.CHARGE) s.pace = Pace.RUN;   // just rallied: no charging
+        }
+        return eff;
+    }
+
+    /** Running and charging cost stamina only while the man is actually moving. */
+    private static void drainStamina(List<SoldierEntity> mine) {
+        for (SoldierEntity s : mine) {
+            if (s.pace.drain <= 0) continue;
+            if (s.getDeltaMovement().horizontalDistanceSqr() < 0.0036) continue;   // standing / locked in melee
+            SoldierStamina.drain(s, s.pace.drain * UPDATE_TICKS);
+        }
+    }
+
+    /**
+     * Moves the formation anchor toward its goal at the squad's pace. It waits whenever a quarter of the men are
+     * still more than three blocks off their places, so the ranks arrive together instead of strung out.
+     */
+    private static void advanceToGoal(Squad sq, List<SoldierEntity> mine, Pace pace) {
+        if (sq.goal == null) return;
+        double dx = sq.goal.x - sq.anchor.x, dz = sq.goal.z - sq.anchor.z, d = Math.sqrt(dx * dx + dz * dz);
+        boolean wantsYaw = !Float.isNaN(sq.goalYaw);
+        if (d < 0.35) {                                // arrived: take up the ordered facing, then stand
+            sq.anchor = new Vec3(sq.goal.x, sq.goal.y, sq.goal.z);
+            if (wantsYaw && Math.abs(Mth.wrapDegrees(sq.goalYaw - sq.yaw)) > 2f) {
+                sq.yaw = Mth.approachDegrees(sq.yaw, sq.goalYaw, turnRate(sq, mine.size(), pace));
+                return;
+            }
+            sq.goal = null;
+            return;
+        }
+        float rate = turnRate(sq, mine.size(), pace);
+        if (d > 6) sq.yaw = Mth.approachDegrees(sq.yaw, (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG), rate);
+        else if (wantsYaw) sq.yaw = Mth.approachDegrees(sq.yaw, sq.goalYaw, rate);
+
+        long lagging = mine.stream().filter(s -> s.assistTarget == null && s.slot != null
+                && s.distanceToSqr(s.slot) > 9.0).count();
+        if (lagging * 4 > mine.size()) return;         // let the ranks close up
+
+        double step = Math.min(d, pace.anchorStep * UPDATE_TICKS);
+        sq.anchor = sq.anchor.add(dx / d * step, 0, dz / d * step);
+    }
+
+    /** Creeps the front rank forward until it reaches the enemy, keeping the shape. */
+    private static void advanceLine(Squad sq, List<SoldierEntity> mine, Squad tsq, List<SoldierEntity> enemies, Pace pace) {
+        Vec3 to = tsq.centroid.subtract(sq.centroid);
+        float wanted = to.horizontalDistanceSqr() > 1 ? (float) (Mth.atan2(-to.x, to.z) * Mth.RAD_TO_DEG) : sq.yaw;
+
+        if (!sq.engaged) {                             // first contact: anchor on where the front rank is now
+            sq.engaged = true;
+            sq.yaw = wanted;
+            double fx0 = -Math.sin(wanted * Mth.DEG_TO_RAD), fz0 = Math.cos(wanted * Mth.DEG_TO_RAD);
+            double front = 0;
+            for (SoldierEntity s : mine)
+                front = Math.max(front, (s.getX() - sq.centroid.x) * fx0 + (s.getZ() - sq.centroid.z) * fz0);
+            sq.anchor = sq.centroid.add(fx0 * front, 0, fz0 * front);
+        }
+        boolean inContact = mine.stream().anyMatch(s -> s.combatTarget != null);
+        if (!inContact) sq.yaw = Mth.approachDegrees(sq.yaw, wanted, Math.min(5f, turnRate(sq, mine.size(), pace)));
+        if (sq.hold) return;
+
+        double yaw = sq.yaw * Mth.DEG_TO_RAD;
+        double fx = -Math.sin(yaw), fz = Math.cos(yaw), lx = Math.cos(yaw), lz = Math.sin(yaw);
+        int width = sq.formation == Formation.WEDGE ? (int) Math.sqrt(2.0 * mine.size()) : Math.min(sq.effectiveWidth(), mine.size());
+        double half = width * Formation.SPACING / 2.0 + 1.0;
+        double gap = Double.MAX_VALUE;
+        for (SoldierEntity e : enemies) {
+            double ex = e.getX() - sq.anchor.x, ez = e.getZ() - sq.anchor.z;
+            double ahead = ex * fx + ez * fz;
+            if (Math.abs(ex * lx + ez * lz) <= half && ahead > -1.0) gap = Math.min(gap, ahead);
+        }
+        if (gap == Double.MAX_VALUE)
+            gap = (tsq.centroid.x - sq.anchor.x) * fx + (tsq.centroid.z - sq.anchor.z) * fz;
+
+        // men out on assist missions are not "behind": only the ranks themselves have to be closed up
+        long lagging = mine.stream().filter(s -> s.assistTarget == null && s.slot != null
+                && (s.slot.x - s.getX()) * (s.slot.x - s.getX()) + (s.slot.z - s.getZ()) * (s.slot.z - s.getZ()) > 4.0).count();
+        if (lagging * 3 > mine.size()) return;         // wait for the ranks to close up
+
+        double move = Mth.clamp(gap - Math.max(1.6, sq.unit.reach * 0.8), 0.0, pace.engageStep);
+        sq.anchor = sq.anchor.add(fx * move, 0, fz * move);
+    }
+
+    /**
+     * Gives every man a place and a foe. Men already out of the line helping someone keep their post at the foe;
+     * the rest fill the formation slots (front ranks first, so the man behind steps into a gap). Men in the line
+     * strike whoever they can reach; the ones left with nothing to hit may peel off to help (see TacticalAI).
+     */
+    private static void holdRanks(ServerLevel level, Squad sq, List<SoldierEntity> mine, List<SoldierEntity> threats,
+                                  TacticalAI.Context ctx, Pace pace, float avgStamina) {
+        UnaryOperator<Vec3> ground = p -> groundAt(level, p);
+        double ratio = threats.isEmpty() ? 99.0 : (double) mine.size() / threats.size();
+        for (SoldierEntity s : mine) {
+            s.hold = sq.hold;
+            s.squadId = sq.id;
+            s.underAttack = ctx.pressure.getOrDefault(s.getUUID(), 0) > 0;
+            TacticalAI.watchStare(s, ctx);
+        }
+
+        List<SoldierEntity> free = TacticalAI.keepAssists(sq, mine, ctx, pace, ground);
+        List<SoldierEntity> formed = new ArrayList<>(mine);
+        formed.removeAll(free);
+
+        // On the march (no contact yet) every man keeps the slot he had, so ranks do not shuffle while the anchor moves.
+        // In contact, or after casualties, slots are handed out by proximity again so the nearest man fills a gap.
+        boolean marching = sq.goal != null && !sq.engaged;
+        List<Vec3> slots = sq.formation.slots(formed.size(), sq.anchor, sq.yaw, sq.width);
+        List<SoldierEntity> pool = new ArrayList<>(formed);
+        List<SoldierEntity> idle = new ArrayList<>();
+        boolean allSettled = true;
+        for (int i = 0; i < slots.size(); i++) {
+            Vec3 p = groundAt(level, slots.get(i));
+            SoldierEntity s = takeForSlot(pool, p, i, marching);
+            if (s == null) break;
+            pool.remove(s);
+            s.slot = p;
+            s.slotIndex = i;
+            s.slotYaw = sq.yaw;
+
+            SoldierEntity best = TacticalAI.pickDirect(s, p, threats, ctx, ratio);
+            TacticalAI.retarget(ctx, s, best);
+            if (best == null) idle.add(s);
+
+            double dx = p.x - s.getX(), dz = p.z - s.getZ();
+            if (dx * dx + dz * dz > 6.25) allSettled = false;
+            drive(s, p);
+        }
+
+        TacticalAI.startAssists(sq, idle, threats, ctx, pace, avgStamina, free.size(), mine.size(), ratio, ground);
+        for (SoldierEntity s : mine) if (s.assistTarget != null) drive(s, s.slot);
+        sq.settled = allSettled;
+    }
+
+    /** Far from his place: pathfind there at the squad's pace (close in, SoldierEntity moves him itself). */
+    private static void drive(SoldierEntity s, Vec3 p) {
+        double dx = p.x - s.getX(), dz = p.z - s.getZ();
+        if (dx * dx + dz * dz <= 36.0) return;
+        BlockPos tp = BlockPos.containing(p);
+        BlockPos cur = s.getNavigation().getTargetPos();
+        if (cur == null || !cur.equals(tp) || (s.getNavigation().isDone() && s.tickCount % 40 < 5))
+            s.getNavigation().moveTo(p.x, p.y, p.z, s.pace.speedMod);
+    }
+
+    /** The man nearest the slot, unless last update's holder is almost as close (stops men swapping places). */
+    private static SoldierEntity takeForSlot(List<SoldierEntity> pool, Vec3 p, int index, boolean marching) {
+        SoldierEntity nearest = nearestTo(pool, p);
+        if (nearest == null) return null;
+        if (marching) {                                  // keep last update's holder, however far he has fallen behind
+            for (SoldierEntity s : pool) if (s.slotIndex == index) return s;
+            return nearest;
+        }
+        double nd = nearest.distanceToSqr(p);
+        for (SoldierEntity s : pool)
+            if (s.slotIndex == index && s != nearest && s.distanceToSqr(p) <= nd + 4.0) return s;
+        return nearest;
+    }
+
+    private static SoldierEntity nearestTo(List<SoldierEntity> list, Vec3 p) {
+        SoldierEntity best = null; double bd = Double.MAX_VALUE;
+        for (SoldierEntity s : list) {
+            double d = s.distanceToSqr(p);
+            if (d < bd) { bd = d; best = s; }
+        }
+        return best;
+    }
+
+    /** Sends every squad snapshot to every player in the same dimension (fog of war comes later). */
+    @SubscribeEvent
+    public static void onSyncTick(ServerTickEvent.Post e) {
+        MinecraftServer server = e.getServer();
+        if (server.getTickCount() % 10 != 5) return;
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            List<SquadInfo> list = new ArrayList<>();
+            for (Squad sq : SQUADS.values()) {
+                if (sq.dimension != p.level().dimension()) continue;
+                Vec3 c = sq.centroid != null ? sq.centroid : sq.anchor;
+                list.add(new SquadInfo(sq.id, sq.team, c.x, c.y, c.z, sq.members.size(), sq.formation.ordinal(),
+                        sq.effectiveWidth(), sq.healthPct, sq.unit.ordinal(), sq.yaw, canCommand(p, sq), sq.hold,
+                        sq.pace.ordinal(), sq.staminaPct, sq.morale, sq.confidentN, sq.worriedN, sq.shakenN, sq.routingN));
+            }
+            PacketDistributor.sendToPlayer(p, new SquadSyncPayload(list));
+        }
+    }
+
+    @SubscribeEvent
+    public static void onStopping(ServerStoppingEvent e) {
+        SQUADS.clear(); SOLDIERS.clear(); SELECTION.clear(); nextId = 1;
+    }
+}

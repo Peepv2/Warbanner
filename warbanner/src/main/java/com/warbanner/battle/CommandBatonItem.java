@@ -1,0 +1,68 @@
+package com.warbanner.battle;
+
+import com.warbanner.entity.SoldierEntity;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Right-click a soldier: select its squad.
+ * Right-click a block: order selected squad there (faces the direction of travel).
+ * Sneak + right-click (air): cycle formation of selected squad.
+ */
+public class CommandBatonItem extends Item {
+    public CommandBatonItem(Properties props) { super(props); }
+
+    @Override
+    public InteractionResult interactLivingEntity(ItemStack stack, Player player, LivingEntity target, InteractionHand hand) {
+        if (player.level().isClientSide) return InteractionResult.SUCCESS;
+        if (target instanceof SoldierEntity s) {
+            Squad sq = SquadManager.squadOf(s.getUUID());
+            if (sq != null) {
+                SquadManager.select(player.getUUID(), sq.id);
+                player.displayClientMessage(Component.literal("Selected squad #" + sq.id + " ("
+                        + sq.members.size() + " men, " + sq.formation.name().toLowerCase() + ")"), true);
+                return InteractionResult.SUCCESS;
+            }
+        }
+        return InteractionResult.PASS;
+    }
+
+    @Override
+    public InteractionResult useOn(UseOnContext ctx) {
+        Player p = ctx.getPlayer();
+        if (p == null || ctx.getLevel().isClientSide) return InteractionResult.SUCCESS;
+        Squad sq = SquadManager.selected(p.getUUID());
+        if (sq == null) { p.displayClientMessage(Component.literal("No squad selected"), true); return InteractionResult.FAIL; }
+        Vec3 target = Vec3.atBottomCenterOf(ctx.getClickedPos().above());
+        double dx = target.x - sq.anchor.x, dz = target.z - sq.anchor.z;
+        if (dx * dx + dz * dz > 1.0) sq.yaw = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
+        sq.anchor = target;
+        p.displayClientMessage(Component.literal("Squad #" + sq.id + " moving"), true);
+        return InteractionResult.SUCCESS;
+    }
+
+    @Override
+    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        ItemStack stack = player.getItemInHand(hand);
+        if (!level.isClientSide && player.isShiftKeyDown()) {
+            Squad sq = SquadManager.selected(player.getUUID());
+            if (sq != null) {
+                sq.formation = sq.formation.next();
+                sq.width = 0;
+                player.displayClientMessage(Component.literal("Squad #" + sq.id + ": " + sq.formation.name().toLowerCase()), true);
+                return InteractionResultHolder.success(stack);
+            }
+        }
+        return InteractionResultHolder.pass(stack);
+    }
+}

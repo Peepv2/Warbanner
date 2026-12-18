@@ -1,0 +1,92 @@
+package com.warbanner.battle;
+
+import com.warbanner.net.OrderPayload;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Server-side validation and execution of client order requests. */
+public class OrderHandler {
+    private static final double MAX_ORDER_DIST_SQ = 400.0 * 400.0;
+    private static final double CHARGE_SEEK_RADIUS = 80.0;
+
+    public static void apply(ServerPlayer p, OrderPayload o) {
+        if (o.ids().isEmpty() || o.ids().size() > 32) return;
+        List<Squad> squads = new ArrayList<>();
+        for (int id : o.ids()) {
+            Squad s = SquadManager.get(id);
+            if (s != null && s.dimension == p.level().dimension() && SquadManager.canCommand(p, s)) squads.add(s);
+        }
+        if (squads.isEmpty()) return;
+
+        if (o.kind() == 1) {                       // set formation
+            Formation[] v = Formation.values();
+            if (o.formation() < 0 || o.formation() >= v.length) return;
+            for (Squad s : squads) { s.formation = v[o.formation()]; s.width = 0; }
+            return;
+        }
+        if (o.kind() == 2) {                       // widen / narrow (formation field carries the delta)
+            int delta = o.formation();
+            if (Math.abs(delta) > 10) return;
+            for (Squad s : squads) {
+                if (s.formation == Formation.WEDGE) continue;
+                s.width = Mth.clamp(s.effectiveWidth() + delta, 1, Math.max(1, s.members.size()));
+            }
+            return;
+        }
+        if (o.kind() == 3) {                       // attack squad (target id carried in sx)
+            Squad target = SquadManager.get((int) o.sx());
+            if (target == null || target.dimension != p.level().dimension()) return;
+            for (Squad s : squads) if (s.team != target.team) { s.attackTarget = target.id; s.hold = false; }
+            return;
+        }
+        if (o.kind() == 5) {                       // hold-position stance (formation field: 1 = on)
+            for (Squad s : squads) s.hold = o.formation() != 0;
+            return;
+        }
+        if (o.kind() == 4) {                       // halt: stop fighting, regroup where we stand
+            for (Squad s : squads) {
+                s.attackTarget = 0; s.engaged = false; s.goal = null;
+                s.anchor = s.centroid != null ? s.centroid : s.anchor; s.settled = false;
+            }
+            return;
+        }
+        if (o.kind() == 6) {                       // movement order: walk / run / charge (formation field = ordinal)
+            if (o.formation() < 0 || o.formation() >= Pace.values().length) return;
+            Pace pace = Pace.of(o.formation());
+            for (Squad s : squads) {
+                s.pace = pace;
+                if (pace == Pace.CHARGE && s.attackTarget == 0 && s.centroid != null) {
+                    Squad foe = SquadManager.nearestEnemySquad(s, CHARGE_SEEK_RADIUS);   // a charge needs someone to hit
+                    if (foe != null) { s.attackTarget = foe.id; s.hold = false; }
+                }
+            }
+            return;
+        }
+        if (o.kind() != 0) return;                 // move
+
+        double[] vals = {o.sx(), o.sy(), o.sz(), o.ex(), o.ey(), o.ez()};
+        for (double d : vals) if (!Double.isFinite(d)) return;
+        Vec3 start = new Vec3(o.sx(), o.sy(), o.sz());
+        Vec3 end = new Vec3(o.ex(), o.ey(), o.ez());
+        if (start.distanceToSqr(p.position()) > MAX_ORDER_DIST_SQ) return;
+        if (end.distanceToSqr(p.position()) > MAX_ORDER_DIST_SQ) return;
+
+        List<Integer> counts = new ArrayList<>();
+        for (Squad s : squads) counts.add(s.members.size());
+        List<OrderLayout.Slot> layout = OrderLayout.compute(counts, start, end,
+                squads.get(0).anchor, squads.get(0).yaw);
+        for (int k = 0; k < squads.size(); k++) {
+            Squad s = squads.get(k);
+            s.attackTarget = 0;
+            s.settled = false;
+            s.engaged = false;
+            s.goal = layout.get(k).anchor();               // the anchor marches there at the squad's pace
+            s.goalYaw = layout.get(k).yaw();
+            if (layout.get(k).width() > 0) s.width = layout.get(k).width();
+        }
+    }
+}

@@ -1,0 +1,307 @@
+package com.warbanner.battle;
+
+import com.warbanner.entity.SoldierEntity;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.*;
+import java.util.function.UnaryOperator;
+
+/**
+ * Battlefield awareness for soldiers. SquadManager owns formations and slots; this class only decides WHO fights WHOM
+ * and where a man stands to do it:
+ *
+ *  - direct fight : a foe within reach of the man's place in the ranks (the front line)
+ *  - assist       : an idle man peels off to help a friend who is outnumbered, or to hit an enemy who is busy with
+ *                   someone else, approaching from a free side (rear/flank first) instead of queueing behind the fight
+ *
+ * Everything is relative (squad ratio, per-enemy attacker caps, free-fighter fraction), never tied to a squad size.
+ * Assisting men are removed from the slot list, so the ranks close up behind them; when their foe dies they rejoin.
+ */
+final class TacticalAI {
+    static final int MAX_NEW_ASSISTS = 6;       // per squad per update, so a line never empties in one go
+    static final int STARE_LIMIT = 40;          // ticks standing short of a foe before he picks someone else
+    static final int AVOID_TICKS = 100;
+    static final float ASSIST_MIN_STAMINA = 0.25f, ASSIST_DROP_STAMINA = 0.12f;
+
+    private TacticalAI() {}
+
+    /** Shared by every squad during one update pass, so teams see each other's attacker counts. */
+    static final class Context {
+        final Map<UUID, Integer> loads = new HashMap<>();        // foe -> friends (any squad) assigned to him
+        final Map<UUID, Integer> pressure = new HashMap<>();     // man -> enemies currently on him
+        final Map<UUID, List<Vec3>> claims = new HashMap<>();    // foe -> where his attackers stand / will stand
+    }
+
+    static Context begin(Collection<List<SoldierEntity>> squads) {
+        Context c = new Context();
+        for (List<SoldierEntity> l : squads) {
+            for (SoldierEntity s : l) {
+                LivingEntity t = s.combatTarget;
+                if (t == null || !t.isAlive()) continue;
+                c.loads.merge(t.getUUID(), 1, Integer::sum);
+                c.claims.computeIfAbsent(t.getUUID(), k -> new ArrayList<>()).add(s.position());
+                if (s.distanceToSqr(t) <= sq(s.unit.reach + 2.5)) c.pressure.merge(t.getUUID(), 1, Integer::sum);
+            }
+        }
+        return c;
+    }
+
+    private static double sq(double v) { return v * v; }
+
+    // ------------------------------------------------------------------ queries
+
+    /** An enemy whose attention is on someone else is exposed to anyone who comes at him from another side. */
+    static boolean occupied(SoldierEntity foe) {
+        LivingEntity t = foe.combatTarget;
+        return t != null && t.isAlive() && foe.distanceToSqr(t) <= sq(foe.unit.reach + 2.5);
+    }
+
+    /** True if the foe is hitting a friend that has two or more enemies on him. */
+    private static boolean attackingPressured(SoldierEntity foe, Context ctx) {
+        return foe.combatTarget instanceof SoldierEntity f && ctx.pressure.getOrDefault(f.getUUID(), 0) >= 2;
+    }
+
+    /** Max friends on one foe: grows with our numerical edge; a distracted or shielded foe takes one more. */
+    static int cap(double ratio, boolean occupied, boolean shielded) {
+        int base = ratio >= 2.5 ? 4 : ratio >= 1.5 ? 3 : 2;
+        if (occupied) base++;
+        if (shielded) base++;
+        return Math.min(5, base);
+    }
+
+    /** Negative = attractive: rear -4, flank -2, front 0 (+3 straight into a shield). */
+    static double angleBonus(SoldierEntity attacker, SoldierEntity victim) {
+        double dx = attacker.getX() - victim.getX(), dz = attacker.getZ() - victim.getZ();
+        double len = Math.sqrt(dx * dx + dz * dz);
+        if (len < 1e-4) return 0;
+        double yr = victim.yBodyRot * Mth.DEG_TO_RAD;
+        double dot = (dx / len) * -Math.sin(yr) + (dz / len) * Math.cos(yr);
+        if (dot > 0.5) return victim.unit.shielded ? 3.0 : 0.0;
+        return dot < -0.5 ? -4.0 : -2.0;
+    }
+
+    private static boolean blocked(SoldierEntity s, SoldierEntity c) {
+        return s.avoidTarget != null && s.tickCount < s.avoidUntil && s.avoidTarget.equals(c.getUUID());
+    }
+
+    /** Lower is better. MAX_VALUE = this foe already has all the attackers he should. */
+    private static double score(SoldierEntity s, SoldierEntity c, double dist, Context ctx, double ratio) {
+        boolean occ = occupied(c);
+        boolean mine = c == s.combatTarget || c == s.assistTarget;
+        int load = ctx.loads.getOrDefault(c.getUUID(), 0) - (mine ? 1 : 0);
+        if (load >= cap(ratio, occ, c.unit.shielded)) return Double.MAX_VALUE;
+        return dist
+                + 0.9 * load
+                + 0.35 * angleBonus(s, c)
+                - (occ ? 1.6 : 0.0)
+                - (attackingPressured(c, ctx) ? 2.2 : 0.0)
+                - (c.combatTarget == s ? 1.5 : 0.0)            // hit back at whoever is hitting me
+                - (mine ? 0.8 : 0.0);
+    }
+
+    // ------------------------------------------------------------------ bookkeeping
+
+    static void retarget(Context ctx, SoldierEntity s, LivingEntity t) {
+        if (s.combatTarget == t) return;
+        if (s.combatTarget != null) ctx.loads.merge(s.combatTarget.getUUID(), -1, Integer::sum);
+        s.combatTarget = t;
+        if (t != null) {
+            ctx.loads.merge(t.getUUID(), 1, Integer::sum);
+            ctx.claims.computeIfAbsent(t.getUUID(), k -> new ArrayList<>()).add(s.position());
+        }
+    }
+
+    /** A man who has stood short of his foe for two seconds picks someone else for a while. */
+    static void watchStare(SoldierEntity s, Context ctx) {
+        if (s.combatTarget != null && s.stareTicks > STARE_LIMIT) {
+            s.avoidTarget = s.combatTarget.getUUID();
+            s.avoidUntil = s.tickCount + AVOID_TICKS;
+            s.assistTarget = null;
+            retarget(ctx, s, null);
+            s.stareTicks = 0;
+        }
+    }
+
+    // ------------------------------------------------------------------ front line
+
+    /** Best foe reachable from this man's place in the ranks (stepping at most his leash). */
+    static SoldierEntity pickDirect(SoldierEntity s, Vec3 slotPos, List<SoldierEntity> threats, Context ctx, double ratio) {
+        double stand = SoldierEntity.standOff(s.unit);
+        // Only consider foes he can actually hit from where he may stand. Under KCC that is its attack distance, which
+        // is shorter than the weapon reach, so a foe at 2.5 blocks must not count as "his target" for a man who cannot
+        // step forward (he would just stand there). A holder who is being attacked gets a longer leash (see leash()).
+        double near = stand + s.leash() + 0.3;
+        double limit = s.hold && !com.warbanner.WarBanner.kingdomCombat() ? Math.max(s.unit.reach + 0.6, near) : near;
+        if (s.tickCount < s.recoverUntil && s.staminaFrac < 0.6f) limit = Math.min(limit, 2.0);   // just rallied: only fights what is on him
+        SoldierEntity best = null;
+        double bs = Double.MAX_VALUE;
+        for (SoldierEntity c : threats) {
+            if (!c.isAlive() || blocked(s, c)) continue;
+            double d = Math.sqrt(Math.min(c.distanceToSqr(slotPos), c.distanceToSqr(s)));
+            if (d > limit) continue;
+            double sc = score(s, c, d, ctx, ratio);
+            if (sc < bs) { bs = sc; best = c; }
+        }
+        return best;
+    }
+
+    // ------------------------------------------------------------------ assisting
+
+    private static double ringRadius(SoldierEntity s) { return Math.max(1.4, s.unit.reach * 0.8); }
+
+    private static Vec3 ringAt(SoldierEntity foe, double angle, double r) {
+        double fy = foe.yBodyRot * Mth.DEG_TO_RAD;
+        double fx = -Math.sin(fy), fz = Math.cos(fy);
+        double dx = fx * Math.cos(angle) - fz * Math.sin(angle);
+        double dz = fx * Math.sin(angle) + fz * Math.cos(angle);
+        return new Vec3(foe.getX() + dx * r, foe.getY(), foe.getZ() + dz * r);
+    }
+
+    /** Picks the free side of the foe (angle 0 = in front of him, PI = behind) and returns the angle. */
+    private static double pickAngle(SoldierEntity s, SoldierEntity foe, Context ctx) {
+        double r = ringRadius(s);
+        double exposure = (occupied(foe) ? 2.5 : 1.5) + (foe.unit.shielded ? 1.0 : 0.0);
+        List<Vec3> claimed = ctx.claims.getOrDefault(foe.getUUID(), List.of());
+        double bestA = Math.PI, bestC = Double.MAX_VALUE;
+        for (int i = 0; i < 8; i++) {
+            double a = i * Math.PI / 4.0;
+            Vec3 p = ringAt(foe, a, r);
+            double cost = exposure * Math.cos(a) + 0.2 * Math.sqrt(s.distanceToSqr(p));
+            for (Vec3 q : claimed) if (q.distanceToSqr(p) < 2.25) cost += 5.0;   // keep 1.5 blocks apart
+            if (cost < bestC) { bestC = cost; bestA = a; }
+        }
+        return bestA;
+    }
+
+    /**
+     * Waypoint just past the end of the enemy rank the foe stands in, on the side the man is already nearer to, or null
+     * if he can walk straight in (his spot is on the foe's front/side, or he is already beside or behind the foe).
+     */
+    private static Vec3 flankWaypoint(SoldierEntity s, SoldierEntity foe, double angle, List<SoldierEntity> threats,
+                                      UnaryOperator<Vec3> ground) {
+        if (Math.cos(angle) > -0.2) return null;
+        double fy = foe.yBodyRot * Mth.DEG_TO_RAD;
+        double fx = -Math.sin(fy), fz = Math.cos(fy);          // foe's forward
+        double lx = Math.cos(fy), lz = Math.sin(fy);           // foe's lateral
+        double vx = s.getX() - foe.getX(), vz = s.getZ() - foe.getZ(), dist = Math.sqrt(vx * vx + vz * vz);
+        if (dist < 4.0 || (vx * fx + vz * fz) / dist < 0.2) return null;
+        double side = (vx * lx + vz * lz) >= 0 ? 1.0 : -1.0;
+        double extent = 2.5;
+        for (SoldierEntity e : threats) {
+            if (!e.isAlive()) continue;
+            double ex = e.getX() - foe.getX(), ez = e.getZ() - foe.getZ();
+            if (ex * ex + ez * ez > 225.0 || Math.abs(ex * fx + ez * fz) > 4.0) continue;   // same rank, within 15 blocks
+            extent = Math.max(extent, (ex * lx + ez * lz) * side + 2.0);
+        }
+        extent = Math.min(extent, 14.0);
+        return ground.apply(new Vec3(foe.getX() + lx * side * extent, foe.getY(), foe.getZ() + lz * side * extent));
+    }
+
+    /**
+     * Re-validates men who are already out of the line helping someone, refreshes where they stand (the foe moves and
+     * turns) and returns them. Anyone who no longer qualifies is released and rejoins the ranks.
+     */
+    static List<SoldierEntity> keepAssists(Squad sq, List<SoldierEntity> mine, Context ctx, Pace pace,
+                                           UnaryOperator<Vec3> ground) {
+        List<SoldierEntity> free = new ArrayList<>();
+        for (SoldierEntity s : mine) {
+            if (s.assistTarget == null) continue;
+            boolean ok = s.assistTarget instanceof SoldierEntity foe && foe.isAlive() && foe.team != s.team
+                    && !sq.hold && !sq.routed && s.staminaFrac >= ASSIST_DROP_STAMINA
+                    && s.phase() != CombatState.STAGGERED
+                    && s.distanceToSqr(foe) <= sq(pace.assistRadius * 2.0 + 6.0)
+                    && !blocked(s, foe);
+            if (!ok) { s.assistTarget = null; s.assistVia = null; continue; }
+            SoldierEntity foe = (SoldierEntity) s.assistTarget;
+            if (s.assistVia != null && (s.tickCount > s.assistViaUntil || s.distanceToSqr(s.assistVia) < 6.25))
+                s.assistVia = null;                                  // reached the end of the line (or gave up)
+            Vec3 p = s.assistVia != null ? s.assistVia : ground.apply(ringAt(foe, s.assistAngle, ringRadius(s)));
+            s.slot = p;
+            s.slotYaw = (float) (Mth.atan2(-(foe.getX() - p.x), foe.getZ() - p.z) * Mth.RAD_TO_DEG);
+            retarget(ctx, s, foe);
+            free.add(s);
+        }
+        return free;
+    }
+
+    /**
+     * Lets men with nothing to hit help someone who needs it. Closest-to-the-fight first, capped by how loose this
+     * squad's ranks may be at the current pace and how rested it is.
+     */
+    static void startAssists(Squad sq, List<SoldierEntity> idle, List<SoldierEntity> threats, Context ctx, Pace pace,
+                             float avgStamina, int alreadyFree, int squadSize, double ratio,
+                             UnaryOperator<Vec3> ground) {
+        if (sq.hold || sq.routed || threats.isEmpty() || idle.isEmpty()) return;
+        // Numerical edge (0 = even or worse, 1 = two-to-one or better): a bigger army frees a bigger share of its men and
+        // lets them look farther, so the rear ranks join the fight instead of watching the front line.
+        double edge = Mth.clamp((ratio - 1.0) / 1.0, 0.0, 1.0);
+        double fraction = pace.freeFraction + (1.0 - pace.freeFraction) * 0.5 * edge;
+        int maxFree = (int) Math.ceil(squadSize * fraction * Mth.clamp(avgStamina * 1.5f, 0.3f, 1.0f));
+        int budget = Math.min(Math.max(MAX_NEW_ASSISTS, squadSize / 6), maxFree - alreadyFree);
+        if (budget <= 0) return;
+
+        double radius = pace.assistRadius * (1.0 + 0.6 * edge);
+        // order the idle men by how near the nearest foe is
+        Map<SoldierEntity, Double> nearest = new HashMap<>();
+        for (SoldierEntity s : idle) {
+            double bd = Double.MAX_VALUE;
+            for (SoldierEntity c : threats) bd = Math.min(bd, s.distanceToSqr(c));
+            nearest.put(s, bd);
+        }
+        List<SoldierEntity> order = new ArrayList<>(idle);
+        order.sort(Comparator.comparingDouble(nearest::get));
+
+        for (SoldierEntity s : order) {
+            if (budget <= 0) break;
+            if (s.staminaFrac < ASSIST_MIN_STAMINA || s.morale < 30 || s.tickCount < s.recoverUntil || s.phase() == CombatState.STAGGERED) continue;
+            if (nearest.get(s) > radius * radius) break;            // sorted: the rest are farther still
+            SoldierEntity best = null;
+            double bs = Double.MAX_VALUE;
+            for (SoldierEntity c : threats) {
+                if (!c.isAlive() || blocked(s, c)) continue;
+                double d = Math.sqrt(s.distanceToSqr(c));
+                if (d > radius) continue;
+                double sc = score(s, c, d, ctx, ratio);
+                if (sc < bs) { bs = sc; best = c; }
+            }
+            if (best == null) continue;
+            s.assistTarget = best;
+            s.assistAngle = pickAngle(s, best, ctx);
+            retarget(ctx, s, best);
+            Vec3 p = ground.apply(ringAt(best, s.assistAngle, ringRadius(s)));
+            ctx.claims.computeIfAbsent(best.getUUID(), k -> new ArrayList<>()).add(p);
+            // when we outnumber them, a man who has to reach the far side of his foe walks round the end of the enemy
+            // line instead of pushing through it
+            s.assistVia = edge >= 0.25 ? flankWaypoint(s, best, s.assistAngle, threats, ground) : null;
+            s.assistViaUntil = s.tickCount + 200;
+            Vec3 goal = s.assistVia != null ? s.assistVia : p;
+            s.slot = goal;
+            s.slotYaw = (float) (Mth.atan2(-(best.getX() - goal.x), best.getZ() - goal.z) * Mth.RAD_TO_DEG);
+            budget--;
+        }
+    }
+
+    // ------------------------------------------------------------------ formation vs. attackers
+
+    /**
+     * If most of the men hitting this squad are coming from outside its front arc, returns the heading (degrees) the
+     * squad should wheel toward; NaN otherwise. Never used while holding or marching.
+     */
+    static float threatHeading(Squad sq, List<SoldierEntity> threats, Vec3 centroid) {
+        int front = 0, side = 0;
+        double sx = 0, sz = 0;
+        for (SoldierEntity e : threats) {
+            if (!(e.combatTarget instanceof SoldierEntity f) || f.squadId != sq.id) continue;
+            if (e.distanceToSqr(f) > 64.0) continue;
+            double vx = e.getX() - centroid.x, vz = e.getZ() - centroid.z;
+            if (vx * vx + vz * vz < 1e-3) continue;
+            float yawTo = (float) (Mth.atan2(-vx, vz) * Mth.RAD_TO_DEG);
+            if (Math.abs(Mth.wrapDegrees(yawTo - sq.yaw)) < 55f) front++;
+            else { side++; sx += vx; sz += vz; }
+        }
+        if (side < 3 || side <= front) return Float.NaN;
+        return (float) (Mth.atan2(-sx, sz) * Mth.RAD_TO_DEG);
+    }
+}

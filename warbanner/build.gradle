@@ -1,0 +1,52 @@
+
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.78'
+}
+
+version = '0.1.0'
+group = 'com.warbanner'
+base { archivesName = 'warbanner' }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    mavenCentral()
+}
+
+neoForge {
+    version = '21.1.262'
+
+    runs {
+        client { client() }
+        server { server(); programArgument '--nogui' }
+    }
+
+    mods {
+        warbanner { sourceSet sourceSets.main }
+    }
+}
+
+// Repackage Kingdom Come Combat with a Java module name.
+def kingdomCombatJar = tasks.register('kingdomCombatJar', Jar) {
+    from(zipTree('libs/kingdom_come_combat-1.7.4.jar'))
+
+    archiveFileName = 'kingdom_combat-1.7.4-module.jar'
+    destinationDirectory = layout.buildDirectory.dir('generated/kingdom-combat')
+
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
+
+    manifest {
+        attributes(
+            'Automatic-Module-Name': 'com.warbanner.kingdomcombat'
+        )
+    }
+}
+
+dependencies {
+    // Original library for development compilation.
+    implementation files('libs/kingdom_come_combat-1.7.4.jar')
+
+    // Repackaged library for Jar-in-Jar.
+    jarJar files(kingdomCombatJar)
+}
