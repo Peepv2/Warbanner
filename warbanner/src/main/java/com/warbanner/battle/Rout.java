@@ -41,7 +41,10 @@ final class Rout {
             var nav = s.getNavigation();
             BlockPos tp = BlockPos.containing(g);
             if (nav.getTargetPos() == null || !nav.getTargetPos().equals(tp) || nav.isDone()) {
-                if (!nav.moveTo(g.x, g.y, g.z, speed)) direct(s, g, speed);
+                if (!nav.moveTo(g.x, g.y, g.z, speed)) {
+                    s.fleeGoal = null;
+                    s.fleeRepath = s.tickCount + 10;
+                }
             } else {
                 nav.setSpeedModifier(speed);
             }
@@ -53,11 +56,6 @@ final class Rout {
         }
     }
 
-    private static void direct(SoldierEntity s, Vec3 g, double speed) {
-        double dx = g.x - s.getX(), dz = g.z - s.getZ(), len = Math.max(1e-3, Math.sqrt(dx * dx + dz * dz));
-        s.getMoveControl().setWantedPosition(s.getX() + dx / len * 6.0, s.getY(), s.getZ() + dz / len * 6.0, speed);
-    }
-
     /** Chooses (and, to avoid constant turning, only occasionally revises) where he is running to. */
     private static void pickGoal(ServerLevel level, SoldierEntity s, List<SoldierEntity> threats, Squad sq) {
         boolean arrived = s.fleeGoal != null && s.distanceToSqr(s.fleeGoal) < 16.0;
@@ -67,6 +65,7 @@ final class Rout {
             s.lastFleePos = s.position();
             s.lastFleeCheck = s.tickCount;
         }
+        if (s.fleeGoal == null && s.tickCount < s.fleeRepath) return;
         if (s.fleeGoal != null && !arrived && !stuck && s.tickCount < s.fleeRepath) return;
 
         // direction away from the enemy: every nearby foe pushes him, nearer ones harder
@@ -106,7 +105,13 @@ final class Rout {
                 if (p != null && p.canReach()) { chosen = new Vec3(x, y, z); break outer; }
             }
         }
-        if (chosen == null) chosen = new Vec3(s.getX() + ux * 10.0, s.getY(), s.getZ() + uz * 10.0);   // no path: run straight
+        if (chosen == null) {
+            // Do not steer through walls when no reachable retreat point exists. Retry shortly;
+            // the next attempt may find a route as the battle moves or a passage opens.
+            s.fleeGoal = null;
+            s.fleeRepath = s.tickCount + 10;
+            return;
+        }
         s.fleeGoal = chosen;
         s.fleeRepath = s.tickCount + 60;
     }
