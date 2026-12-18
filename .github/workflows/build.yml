@@ -26,4 +26,4 @@ jobs:
 
       - name: Build WarBanner
         working-directory: warbanner
-        run: ./warbanner/gradlew build
+        run: bash ./warbanner/gradlew build
