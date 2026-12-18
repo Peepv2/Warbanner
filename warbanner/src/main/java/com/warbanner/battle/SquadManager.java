@@ -211,7 +211,7 @@ public class SquadManager {
                 sq.attackTarget = 0; sq.settled = false; sq.goal = null;
                 if (!sq.engaged) sq.anchor = sq.centroid;      // an engaged line reforms where it stands
             }
-            if (sq.attackTarget == 0 && sq.settled && sq.goal == null && !sq.hold) {   // idle squads defend themselves
+            if (!sq.regrouping && sq.attackTarget == 0 && sq.settled && sq.goal == null && !sq.hold) {   // idle squads defend themselves
                 Squad near = nearestEnemySquad(sq, ENGAGE_RADIUS);
                 if (near != null) sq.attackTarget = near.id;
             }
@@ -241,9 +241,10 @@ public class SquadManager {
             boolean broken = sq.routingN * 2 >= everyone.size();
             if (broken != sq.routed) {
                 sq.routed = broken;
+                if (!broken) beginRegroup(level, sq);
                 notifyOwner(server, sq, broken
                         ? "Squad #" + sq.id + " has broken! (" + sq.routingN + " of " + everyone.size() + " running)"
-                        : "Squad #" + sq.id + " is holding again.");
+                        : "Squad #" + sq.id + " is regrouping away from the enemy.");
             }
             if (mine.isEmpty()) continue;                      // everyone has fled
 
@@ -266,8 +267,7 @@ public class SquadManager {
                     if (len > 1) {
                         dir = new Vec3(dir.x / len, 0, dir.z / len);
                         sq.goal = tsq.anchor.subtract(dir.scale(16));
-                        sq.yaw = (float) (Mth.atan2(-dir.x, dir.z) * Mth.RAD_TO_DEG);
-                        sq.goalYaw = sq.yaw;
+                        sq.goalYaw = (float) (Mth.atan2(-dir.x, dir.z) * Mth.RAD_TO_DEG);
                     }
                 }
                 advanceToGoal(sq, mine, eff);
@@ -287,6 +287,40 @@ public class SquadManager {
         }
     }
 
+    /** Disengage after the squad rallies and give it room to reform before it fights again. */
+    private static void beginRegroup(ServerLevel level, Squad sq) {
+        Squad enemy = nearestEnemySquad(sq, 90.0);
+        Vec3 away;
+        if (enemy != null && enemy.centroid != null) {
+            away = sq.centroid.subtract(enemy.centroid);
+        } else {
+            double yaw = sq.yaw * Mth.DEG_TO_RAD;
+            away = new Vec3(-Math.sin(yaw), 0, -Math.cos(yaw));
+        }
+        double len = Math.sqrt(away.horizontalDistanceSqr());
+        if (len < 1.0e-4) away = new Vec3(0, 0, -1);
+        else away = new Vec3(away.x / len, 0, away.z / len);
+        Vec3 retreat = groundAt(level, sq.centroid.add(away.scale(18.0)));
+        sq.attackTarget = 0;
+        sq.engaged = false;
+        sq.engagedTarget = 0;
+        sq.yielding = false;
+        sq.hold = false;
+        sq.regrouping = true;
+        sq.anchor = sq.centroid;
+        sq.goal = retreat;
+        sq.goalYaw = (float) (Mth.atan2(-away.x, away.z) * Mth.RAD_TO_DEG);
+        sq.pace = Pace.RUN;
+        for (SoldierEntity s : level.getEntitiesOfClass(SoldierEntity.class,
+                new net.minecraft.world.phys.AABB(sq.centroid, sq.centroid).inflate(100.0),
+                e -> e.isAlive() && e.squadId == sq.id)) {
+            s.combatTarget = null;
+            s.assistTarget = null;
+            s.assistVia = null;
+            s.slot = null;
+        }
+    }
+
     /**
      * What pace the squad can really hold. A squad whose men are spent walks until they have caught their breath;
      * a charge that has burned most of the stamina drops to a run. Also refreshes each man's stamina reading.
@@ -299,9 +333,9 @@ public class SquadManager {
 
         if (sq.winded && avg >= 0.40f) sq.winded = false;
         if (!sq.winded && avg <= 0.10f) sq.winded = true;
-        Pace eff = sq.pace;
-        if (sq.winded) eff = Pace.WALK;
-        else if (eff == Pace.CHARGE && avg < 0.30f) eff = Pace.RUN;
+        Pace eff = sq.regrouping ? Pace.RUN : sq.pace;
+        if (!sq.regrouping && sq.winded) eff = Pace.WALK;
+        else if (!sq.regrouping && eff == Pace.CHARGE && avg < 0.30f) eff = Pace.RUN;
         sq.effPace = eff;
 
         for (SoldierEntity s : mine) {
@@ -343,7 +377,7 @@ public class SquadManager {
         if (d > 6) {
             float head = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
             if (Math.abs(Mth.wrapDegrees(head - sq.yaw)) > 25f) sq.yaw = Mth.approachDegrees(sq.yaw, head, rate);   // deadband: no wobble
-        } else if (wantsYaw && Math.abs(Mth.wrapDegrees(sq.goalYaw - sq.yaw)) > 25f) sq.yaw = Mth.approachDegrees(sq.yaw, sq.goalYaw, rate);
+        } // Keep the travel bearing until arrival; turning to goalYaw inside this radius caused oscillation.
 
         long lagging = mine.stream().filter(s -> s.assistTarget == null && s.slot != null
                 && s.distanceToSqr(s.slot) > tetherDist(pace) * tetherDist(pace)).count();
@@ -426,7 +460,12 @@ public class SquadManager {
             s.slotIndex = i;
             s.slotYaw = sq.yaw;
 
-            SoldierEntity best = TacticalAI.pickDirect(s, p, threats, ctx, ratio);
+            SoldierEntity best = sq.regrouping ? null : TacticalAI.pickDirect(s, p, threats, ctx, ratio);
+            if (sq.regrouping) {
+                s.combatTarget = null;
+                s.assistTarget = null;
+                s.assistVia = null;
+            }
             TacticalAI.retarget(ctx, s, best);
             if (best == null) idle.add(s);
 
@@ -435,9 +474,14 @@ public class SquadManager {
             drive(s, p);
         }
 
-        TacticalAI.startAssists(sq, idle, threats, ctx, pace, avgStamina, free.size(), mine.size(), ratio * ContactLine.assistMultiplier(sq), ground);
+        if (!sq.regrouping)
+            TacticalAI.startAssists(sq, idle, threats, ctx, pace, avgStamina, free.size(), mine.size(), ratio * ContactLine.assistMultiplier(sq), ground);
         for (SoldierEntity s : mine) if (s.assistTarget != null) drive(s, s.slot);
         sq.settled = allSettled;
+        if (sq.regrouping && allSettled && sq.routingN == 0
+                && mine.stream().noneMatch(s -> s.tickCount < s.recoverUntil)) {
+            sq.regrouping = false;
+        }
     }
 
     /** Far from his place: pathfind there at the squad's pace (close in, SoldierEntity moves him itself). */
