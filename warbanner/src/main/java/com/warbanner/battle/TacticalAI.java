@@ -42,7 +42,10 @@ final class TacticalAI {
                 if (t == null || !t.isAlive()) continue;
                 c.loads.merge(t.getUUID(), 1, Integer::sum);
                 c.claims.computeIfAbsent(t.getUUID(), k -> new ArrayList<>()).add(s.position());
-                if (s.distanceToSqr(t) <= sq(s.unit.reach + 2.5)) c.pressure.merge(t.getUUID(), 1, Integer::sum);
+                // Pressure belongs to the soldier being attacked, not the enemy he is attacking.
+                if (t instanceof SoldierEntity victim && victim.team != s.team
+                        && s.distanceToSqr(victim) <= sq(s.unit.reach + 2.5))
+                    c.pressure.merge(victim.getUUID(), 1, Integer::sum);
             }
         }
         return c;
@@ -84,6 +87,12 @@ final class TacticalAI {
 
     private static boolean blocked(SoldierEntity s, SoldierEntity c) {
         return s.avoidTarget != null && s.tickCount < s.avoidUntil && s.avoidTarget.equals(c.getUUID());
+    }
+
+    /** A holder may leave his post only to intercept an enemy actively attacking a nearby ally. */
+    private static boolean defendingAlly(SoldierEntity s, SoldierEntity foe) {
+        if (!(foe.combatTarget instanceof SoldierEntity victim) || victim.team != s.team || victim == s) return false;
+        return s.distanceToSqr(victim) <= 36.0;
     }
 
     /** Lower is better. MAX_VALUE = this foe already has all the attackers he should. */
@@ -219,7 +228,7 @@ final class TacticalAI {
         for (SoldierEntity s : mine) {
             if (s.assistTarget == null) continue;
             boolean ok = s.assistTarget instanceof SoldierEntity foe && foe.isAlive() && foe.team != s.team
-                    && !sq.hold && !sq.routed && s.staminaFrac >= ASSIST_DROP_STAMINA
+                    && (!sq.hold || defendingAlly(s, foe)) && !sq.routed && s.staminaFrac >= ASSIST_DROP_STAMINA
                     && s.phase() != CombatState.STAGGERED
                     && s.distanceToSqr(foe) <= sq(pace.assistRadius * 2.0 + 6.0)
                     && !blocked(s, foe);
@@ -243,16 +252,17 @@ final class TacticalAI {
     static void startAssists(Squad sq, List<SoldierEntity> idle, List<SoldierEntity> threats, Context ctx, Pace pace,
                              float avgStamina, int alreadyFree, int squadSize, double ratio,
                              UnaryOperator<Vec3> ground) {
-        if (sq.hold || sq.routed || threats.isEmpty() || idle.isEmpty()) return;
+        if (sq.routed || threats.isEmpty() || idle.isEmpty()) return;
         // Numerical edge (0 = even or worse, 1 = two-to-one or better): a bigger army frees a bigger share of its men and
         // lets them look farther, so the rear ranks join the fight instead of watching the front line.
         double edge = Mth.clamp((ratio - 1.0) / 1.0, 0.0, 1.0);
         double fraction = pace.freeFraction + (1.0 - pace.freeFraction) * 0.5 * edge;
-        int maxFree = (int) Math.ceil(squadSize * fraction * Mth.clamp(avgStamina * 1.5f, 0.3f, 1.0f));
+        int maxFree = sq.hold ? Math.max(1, squadSize / 5)
+                : (int) Math.ceil(squadSize * fraction * Mth.clamp(avgStamina * 1.5f, 0.3f, 1.0f));
         int budget = Math.min(Math.max(MAX_NEW_ASSISTS, squadSize / 6), maxFree - alreadyFree);
         if (budget <= 0) return;
 
-        double radius = pace.assistRadius * (1.0 + 0.6 * edge);
+        double radius = sq.hold ? 6.0 : pace.assistRadius * (1.0 + 0.6 * edge);
         // order the idle men by how near the nearest foe is
         Map<SoldierEntity, Double> nearest = new HashMap<>();
         for (SoldierEntity s : idle) {
@@ -270,7 +280,7 @@ final class TacticalAI {
             SoldierEntity best = null;
             double bs = Double.MAX_VALUE;
             for (SoldierEntity c : threats) {
-                if (!c.isAlive() || blocked(s, c)) continue;
+                if (!c.isAlive() || blocked(s, c) || (sq.hold && !defendingAlly(s, c))) continue;
                 double d = Math.sqrt(s.distanceToSqr(c));
                 if (d > radius) continue;
                 double sc = score(s, c, d, ctx, ratio);
@@ -286,7 +296,7 @@ final class TacticalAI {
             ctx.claims.computeIfAbsent(best.getUUID(), k -> new ArrayList<>()).add(p);
             // when we outnumber them, a man who has to reach the far side of his foe walks round the end of the enemy
             // line instead of pushing through it
-            s.assistVia = edge >= 0.25 ? flankWaypoint(s, best, s.assistAngle, threats, ground) : null;
+            s.assistVia = !sq.hold && edge >= 0.25 ? flankWaypoint(s, best, s.assistAngle, threats, ground) : null;
             s.assistViaUntil = s.tickCount + 200;
             Vec3 goal = s.assistVia != null ? s.assistVia : p;
             s.slot = goal;
