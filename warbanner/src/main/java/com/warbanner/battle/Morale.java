@@ -140,8 +140,13 @@ final class Morale {
         for (SoldierEntity s : all) {
             if (!s.routing) {
                 boolean locked = s.tickCount < s.rallyLockUntil;
-                if (s.morale <= ROUT_AT && (squadBreaking || s.morale <= HARD_ROUT)
-                        && (!locked || s.morale <= HARD_ROUT)) startRout(s);
+                // A single man at rock-bottom morale does not abandon an otherwise steady, even fight.
+                // Severe individual panic can break through only after the squad is already losing men
+                // or is badly outnumbered.
+                boolean hardShock = s.morale <= HARD_ROUT
+                        && (alreadyRouted > 0 || threats.size() >= all.size() * 1.5);
+                if (s.morale <= ROUT_AT && (squadBreaking || hardShock)
+                        && (!locked || hardShock)) startRout(s);
             } else if (s.tickCount - s.routStart >= MIN_FLEE_TICKS && s.morale >= RALLY_AT
                     && (nearestDist(s, threats) > SAFE_DIST || s.morale >= RALLY_AT + 20)) {
                 rally(s);
