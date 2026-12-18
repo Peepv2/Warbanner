@@ -24,7 +24,6 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.DyedItemColor;
-import net.minecraft.world.level.Heightmap;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ItemAbilities;
@@ -181,13 +180,35 @@ public class SoldierEntity extends PathfinderMob {
     /** 0 walk, 1 run, 2 charge, 3 routing (client animation only). */
     public int moveMode() { return entityData.get(MOVE); }
 
-    /** A man whose body is inside blocks (hill edge, overhang, being shoved into a wall) is lifted out. */
+    /** Finds the nearest supported, collision-free spot when terrain or knockback leaves a man inside blocks. */
     private void unstick() {
-        for (int up = 1; up <= 4; up++) {
-            if (level().noCollision(this, getBoundingBox().move(0, up, 0))) { setPos(getX(), getY() + up, getZ()); return; }
+        int baseY = Mth.floor(getY());
+        double bestScore = Double.MAX_VALUE;
+        Vec3 best = null;
+        for (int radius = 0; radius <= 2; radius++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
+                    double x = getX() + dx;
+                    double z = getZ() + dz;
+                    for (int y = baseY + 4; y >= baseY - 3; y--) {
+                        BlockPos feet = BlockPos.containing(x, y, z);
+                        BlockPos below = feet.below();
+                        if (!level().getFluidState(feet).isEmpty()
+                                || !level().getBlockState(below).isFaceSturdy(level(), below, net.minecraft.core.Direction.UP))
+                            continue;
+                        double moveY = y - getY();
+                        if (!level().noCollision(this, getBoundingBox().move(dx, moveY, dz))) continue;
+                        double score = dx * dx + dz * dz + Math.abs(moveY) * 1.5;
+                        if (score < bestScore) {
+                            bestScore = score;
+                            best = new Vec3(x, y, z);
+                        }
+                    }
+                }
+            }
         }
-        int top = level().getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, blockPosition()).getY();
-        setPos(getX(), Math.max(top, getY()), getZ());
+        if (best != null) setPos(best);
     }
 
     public boolean hasShield() {
