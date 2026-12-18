@@ -498,7 +498,7 @@ public class SquadManager {
     /** Far from his place: pathfind there at the squad's pace (close in, SoldierEntity moves him itself). */
     private static void drive(SoldierEntity s, Vec3 p) {
         double dx = p.x - s.getX(), dz = p.z - s.getZ();
-        if (dx * dx + dz * dz <= 36.0) return;
+        if (dx * dx + dz * dz <= 6.25) return;
         BlockPos tp = BlockPos.containing(p);
         BlockPos cur = s.getNavigation().getTargetPos();
         if (cur == null || !cur.equals(tp) || (s.getNavigation().isDone() && s.tickCount % 40 < 5))
