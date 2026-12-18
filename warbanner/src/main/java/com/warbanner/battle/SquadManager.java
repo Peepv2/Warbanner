@@ -121,7 +121,10 @@ public class SquadManager {
                     || !level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty())
                 continue;
             double delta = Math.abs(y - p.y);
-            if (delta < bestDelta) { bestDelta = delta; bestY = y; }
+            // If a roof and the ground below are equally close, prefer the supported surface
+            // below the requested point. This avoids snapping a formation onto nearby roofs.
+            boolean lowerTie = Math.abs(delta - bestDelta) < 1.0e-6 && y <= baseY && bestY > baseY;
+            if (delta < bestDelta || lowerTie) { bestDelta = delta; bestY = y; }
         }
         if (bestY != Integer.MIN_VALUE) return new Vec3(p.x, bestY, p.z);
 
