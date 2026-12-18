@@ -316,6 +316,13 @@ public class SquadManager {
     private static Vec3 regroupDestination(ServerLevel level, Squad sq, Vec3 away) {
         Vec3 best = null;
         double bestScore = -Double.MAX_VALUE;
+        SoldierEntity pathfinder = sq.leader != null && level.getEntity(sq.leader) instanceof SoldierEntity leader
+                ? leader : null;
+        if (pathfinder == null) {
+            for (UUID id : sq.members) {
+                if (level.getEntity(id) instanceof SoldierEntity soldier) { pathfinder = soldier; break; }
+            }
+        }
         double[] distances = {28.0, 36.0, 44.0};
         double[] angles = {0.0, 0.35, -0.35, 0.70, -0.70, 1.05, -1.05, Math.PI};
         for (double distance : distances) {
@@ -328,11 +335,15 @@ public class SquadManager {
 
                 BlockPos feet = BlockPos.containing(candidate);
                 BlockPos below = feet.below();
-                if (level.getFluidState(feet).isEmpty() == false
+                if (!level.getFluidState(feet).isEmpty()
                         || !level.getBlockState(below).isFaceSturdy(level, below, net.minecraft.core.Direction.UP)
                         || !level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
                         || !level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty())
                     continue;
+                if (pathfinder != null) {
+                    var path = pathfinder.getNavigation().createPath(candidate.x, candidate.y, candidate.z, 1);
+                    if (path == null || !path.canReach()) continue;
+                }
 
                 double nearestEnemy = Double.MAX_VALUE;
                 for (Squad other : SQUADS.values()) {
