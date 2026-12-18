@@ -38,6 +38,7 @@ final class TacticalAI {
         Context c = new Context();
         for (List<SoldierEntity> l : squads) {
             for (SoldierEntity s : l) {
+                if (s.routing) continue; // routed men do not reserve attackers or formation pressure
                 LivingEntity t = s.combatTarget;
                 if (t == null || !t.isAlive()) continue;
                 c.loads.merge(t.getUUID(), 1, Integer::sum);
