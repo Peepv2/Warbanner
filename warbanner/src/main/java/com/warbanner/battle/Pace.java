@@ -8,8 +8,8 @@ package com.warbanner.battle;
 public enum Pace {
     //     label     speedMod drain/tick anchor/tick engageStep leash closeSpeed freeFraction assistRadius
     WALK  ("Walk",   0.80,    0.00,      0.10,       0.45,      1.4,  0.11,      0.25,        7.0),
-    RUN   ("Run",    1.20,    0.22,      0.16,       0.75,      1.8,  0.18,      0.45,        10.0),
-    CHARGE("Charge", 1.50,    0.85,      0.22,       1.10,      2.6,  0.25,      0.75,        13.0);
+    RUN   ("Run",    1.20,    0.22,      0.20,       1.00,      1.8,  0.18,      0.45,        10.0),
+    CHARGE("Charge", 1.50,    0.85,      0.30,       1.60,      2.6,  0.25,      0.75,        13.0);
 
     public final String label;
     /** Multiplier on the soldier's movement speed attribute (navigation / move control). */

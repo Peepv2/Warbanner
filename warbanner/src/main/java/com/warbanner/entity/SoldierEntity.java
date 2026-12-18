@@ -23,6 +23,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.DyedItemColor;
+import net.minecraft.world.level.Heightmap;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ItemAbilities;
@@ -42,6 +43,12 @@ public class SoldierEntity extends PathfinderMob {
     private static final EntityDataAccessor<Integer> PHASE_LENGTH =
             SynchedEntityData.defineId(SoldierEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> ATTACK_STYLE =
+            SynchedEntityData.defineId(SoldierEntity.class, EntityDataSerializers.INT);
+
+    /** Shield push animation (ticks left) and movement mode for the run / charge / rout poses. */
+    private static final EntityDataAccessor<Integer> SHOVE =
+            SynchedEntityData.defineId(SoldierEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> MOVE =
             SynchedEntityData.defineId(SoldierEntity.class, EntityDataSerializers.INT);
 
     /** KCC's configured attack_distance for soldiers (data/kingdom_come_combat/.../ai/warbanner.json). */
@@ -67,6 +74,7 @@ public class SoldierEntity extends PathfinderMob {
     public float staminaFrac = 1f;         // 0..1, refreshed each squad update
     public boolean tired;                  // too winded to leave the ranks
     // ---- individual morale / routing (see Morale, Rout)
+    public int pushReadyAt;                // tickCount when the shield push is ready again
     public boolean routing;                // broken: running away, takes no orders and does not fight
     public int routStart;                  // tickCount when he broke
     public int rallyLockUntil;             // cannot be routed again before this tickCount (unless morale collapses)
@@ -120,6 +128,8 @@ public class SoldierEntity extends PathfinderMob {
         builder.define(PHASE, CombatState.IDLE.ordinal());
         builder.define(PHASE_LENGTH, 1);
         builder.define(ATTACK_STYLE, OVERHEAD);
+        builder.define(SHOVE, 0);
+        builder.define(MOVE, 0);
     }
 
     @Override
@@ -159,6 +169,20 @@ public class SoldierEntity extends PathfinderMob {
         if (u.chest != null) setItemSlot(EquipmentSlot.CHEST, new ItemStack(u.chest));
         if (u.legs != null) setItemSlot(EquipmentSlot.LEGS, new ItemStack(u.legs));
         for (EquipmentSlot s : EquipmentSlot.values()) setDropChance(s, 0f);
+    }
+
+    public int shoveTicks() { return entityData.get(SHOVE); }
+    public void startShove(int ticks) { entityData.set(SHOVE, ticks); }
+    /** 0 walk, 1 run, 2 charge, 3 routing (client animation only). */
+    public int moveMode() { return entityData.get(MOVE); }
+
+    /** A man whose body is inside blocks (hill edge, overhang, being shoved into a wall) is lifted out. */
+    private void unstick() {
+        for (int up = 1; up <= 4; up++) {
+            if (level().noCollision(this, getBoundingBox().move(0, up, 0))) { setPos(getX(), getY() + up, getZ()); return; }
+        }
+        int top = level().getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, blockPosition()).getY();
+        setPos(getX(), Math.max(top, getY()), getZ());
     }
 
     public boolean hasShield() {
@@ -230,6 +254,11 @@ public class SoldierEntity extends PathfinderMob {
     public void tick() {
         super.tick();
         if (level().isClientSide) return;
+        int sv = entityData.get(SHOVE);
+        if (sv > 0) entityData.set(SHOVE, sv - 1);
+        int mode = routing ? 3 : Math.min(2, pace.ordinal());
+        if (entityData.get(MOVE) != mode) entityData.set(MOVE, mode);
+        if (tickCount % 10 == 0 && !level().noCollision(this)) unstick();
         if (tickCount % 40 == 0 && !SquadManager.isSoldier(getUUID())) { discard(); return; }
 
         if (WarBanner.kingdomCombat()) {
@@ -276,7 +305,7 @@ public class SoldierEntity extends PathfinderMob {
             else setDeltaMovement(0, getDeltaMovement().y, 0);
             if (t != null) face(t);
             else {                                      // turn to the formation's facing smoothly, never snap
-                float y = Mth.approachDegrees(getYRot(), slotYaw, 12f);
+                float y = Mth.approachDegrees(getYRot(), slotYaw, 6f);
                 setYRot(y); setYBodyRot(y); setYHeadRot(y);
             }
         } else if (d2 <= 36.0) {                       // catching up

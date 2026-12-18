@@ -21,3 +21,39 @@ type = "required"
 versionRange = "[1.21.1]"
 ordering = "NONE"
 side = "BOTH"
+
+# Optional integrations: loaded after these so their items/animations exist when ours initialise. None are required.
+[[dependencies.warbanner]]
+modId = "magistuarmory"
+type = "optional"
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.warbanner]]
+modId = "darkagesarmory"
+type = "optional"
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.warbanner]]
+modId = "slavicarmory"
+type = "optional"
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.warbanner]]
+modId = "epicknights_open_helms"
+type = "optional"
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.warbanner]]
+modId = "freshaction"
+type = "optional"
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "CLIENT"

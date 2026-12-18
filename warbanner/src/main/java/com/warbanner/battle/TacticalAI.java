@@ -134,7 +134,7 @@ final class TacticalAI {
         // step forward (he would just stand there). A holder who is being attacked gets a longer leash (see leash()).
         double near = stand + s.leash() + 0.3;
         double limit = s.hold && !com.warbanner.WarBanner.kingdomCombat() ? Math.max(s.unit.reach + 0.6, near) : near;
-        if (s.tickCount < s.recoverUntil && s.staminaFrac < 0.6f) limit = Math.min(limit, 2.0);   // just rallied: only fights what is on him
+        if (s.tickCount < s.recoverUntil && s.staminaFrac < 0.35f) limit = Math.min(limit, 2.6);   // just rallied: only fights what is on him
         SoldierEntity best = null;
         double bs = Double.MAX_VALUE;
         for (SoldierEntity c : threats) {
