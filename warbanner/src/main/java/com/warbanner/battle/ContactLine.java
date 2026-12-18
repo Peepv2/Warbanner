@@ -45,6 +45,7 @@ final class ContactLine {
                 long key = key(a.id, b.id);
                 seen.add(key);
                 Line line = LINES.computeIfAbsent(key, ignored -> new Line(delta));
+                line.update(delta);
                 Vec3 midpoint = a.anchor.add(b.anchor).scale(0.5);
                 double plane = midpoint.x * line.nx + midpoint.z * line.nz + line.offset;
 
@@ -57,7 +58,9 @@ final class ContactLine {
                 else if (a.hold) advantage = Math.max(0.0, advantage);
                 else if (b.hold) advantage = Math.min(0.0, advantage);
 
-                line.offset += clamp(advantage * 0.08, -0.08, 0.08);
+                // Let the contact boundary advance under pressure, but never drift indefinitely away
+                // from the formations that define it.
+                line.offset = clamp(line.offset + clamp(advantage * 0.08, -0.08, 0.08), -2.5, 2.5);
                 plane = midpoint.x * line.nx + midpoint.z * line.nz + line.offset;
 
                 if (advantage > 0.18 && !b.hold) b.yielding = true;
@@ -131,13 +134,27 @@ final class ContactLine {
     private static double clamp(double v, double min, double max) { return Math.max(min, Math.min(max, v)); }
 
     private static final class Line {
-        final double nx, nz;
+        double nx, nz;
         double offset;
 
         Line(Vec3 direction) {
             double length = Math.sqrt(direction.horizontalDistanceSqr());
             nx = length > 1.0e-4 ? direction.x / length : 1.0;
             nz = length > 1.0e-4 ? direction.z / length : 0.0;
+        }
+
+        void update(Vec3 direction) {
+            double length = Math.sqrt(direction.horizontalDistanceSqr());
+            if (length <= 1.0e-4) return;
+            double targetX = direction.x / length;
+            double targetZ = direction.z / length;
+            double nextX = nx + (targetX - nx) * 0.18;
+            double nextZ = nz + (targetZ - nz) * 0.18;
+            double nextLength = Math.sqrt(nextX * nextX + nextZ * nextZ);
+            if (nextLength > 1.0e-4) {
+                nx = nextX / nextLength;
+                nz = nextZ / nextLength;
+            }
         }
     }
 }
