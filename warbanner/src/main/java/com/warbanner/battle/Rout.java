@@ -39,7 +39,8 @@ final class Rout {
         var nav = s.getNavigation();
         if (g != null) {
             BlockPos tp = BlockPos.containing(g);
-            if (nav.getTargetPos() == null || !nav.getTargetPos().equals(tp) || nav.isDone()) {
+            if (nav.getTargetPos() == null || !nav.getTargetPos().equals(tp)
+                    || (nav.isDone() && s.tickCount % 10 == 0)) {
                 if (!nav.moveTo(g.x, g.y, g.z, speed)) {
                     nav.stop();
                     s.fleeGoal = null;
