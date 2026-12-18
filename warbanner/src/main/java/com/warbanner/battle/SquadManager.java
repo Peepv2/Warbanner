@@ -252,7 +252,9 @@ public class SquadManager {
             float avgStamina = sq.staminaPct / 100f;
 
             double dist = hasTarget ? Math.sqrt(tsq.centroid.subtract(sq.centroid).horizontalDistanceSqr()) : 0;
-            if (hasTarget && dist <= MARCH_RADIUS) {
+            boolean continuingEngagement = hasTarget && sq.engaged && sq.engagedTarget == tsq.id;
+            double engageLimit = MARCH_RADIUS + (continuingEngagement ? 6.0 : 0.0);
+            if (hasTarget && dist <= engageLimit) {
                 sq.goal = null;
                 advanceLine(sq, mine, tsq, enemies, eff);   // ENGAGE: the whole formation closes, ranks intact
             } else {
@@ -450,7 +452,7 @@ public class SquadManager {
             s.getNavigation().moveTo(p.x, p.y, p.z, s.pace.speedMod);
     }
 
-    /** The man nearest the slot, unless last update's holder is almost as close (stops men swapping places). */
+    /** Keeps a soldier in his assigned slot so proximity changes do not make ranks swap places. */
     private static SoldierEntity takeForSlot(List<SoldierEntity> pool, Vec3 p, int index, boolean marching) {
         SoldierEntity nearest = nearestTo(pool, p);
         if (nearest == null) return null;
