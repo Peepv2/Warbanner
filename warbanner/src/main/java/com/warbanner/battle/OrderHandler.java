@@ -1,17 +1,27 @@
 package com.warbanner.battle;
 
 import com.warbanner.net.OrderPayload;
+import com.warbanner.entity.SoldierEntity;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /** Server-side validation and execution of client order requests. */
 public class OrderHandler {
     private static final double MAX_ORDER_DIST_SQ = 400.0 * 400.0;
     private static final double CHARGE_SEEK_RADIUS = 80.0;
+
+
+    /** A changed formation shape gives every soldier a new nearest slot; keep indices only while geometry is unchanged. */
+    private static void invalidateSlotAssignments(ServerPlayer player, Squad squad) {
+        for (UUID id : squad.members) {
+            if (player.level().getEntity(id) instanceof SoldierEntity soldier) soldier.slotIndex = -1;
+        }
+    }
 
     public static void apply(ServerPlayer p, OrderPayload o) {
         if (o.ids().isEmpty() || o.ids().size() > 32) return;
@@ -25,7 +35,14 @@ public class OrderHandler {
         if (o.kind() == 1) {                       // set formation
             Formation[] v = Formation.values();
             if (o.formation() < 0 || o.formation() >= v.length) return;
-            for (Squad s : squads) { s.formation = v[o.formation()]; s.width = 0; }
+            for (Squad s : squads) {
+                Formation next = v[o.formation()];
+                if (s.formation != next || s.width != 0) {
+                    s.formation = next;
+                    s.width = 0;
+                    invalidateSlotAssignments(p, s);
+                }
+            }
             return;
         }
         if (o.kind() == 2) {                       // widen / narrow (formation field carries the delta)
@@ -33,7 +50,11 @@ public class OrderHandler {
             if (Math.abs(delta) > 10) return;
             for (Squad s : squads) {
                 if (s.formation == Formation.WEDGE) continue;
-                s.width = Mth.clamp(s.effectiveWidth() + delta, 1, Math.max(1, s.members.size()));
+                int nextWidth = Mth.clamp(s.effectiveWidth() + delta, 1, Math.max(1, s.members.size()));
+                if (nextWidth != s.effectiveWidth()) {
+                    s.width = nextWidth;
+                    invalidateSlotAssignments(p, s);
+                }
             }
             return;
         }
@@ -93,7 +114,11 @@ public class OrderHandler {
             s.engaged = false; s.engagedTarget = 0; s.yielding = false;
             s.goal = layout.get(k).anchor();               // the anchor marches there at the squad's pace
             s.goalYaw = layout.get(k).yaw();
-            if (layout.get(k).width() > 0) s.width = layout.get(k).width();
+            int nextWidth = layout.get(k).width();
+            if (nextWidth > 0) {
+                if (nextWidth != s.effectiveWidth()) invalidateSlotAssignments(p, s);
+                s.width = nextWidth;
+            }
         }
     }
 }
