@@ -107,6 +107,26 @@ public class SquadManager {
     }
 
     static Vec3 groundAt(ServerLevel level, Vec3 p) {
+        // Search around the requested elevation instead of taking the highest block in the
+        // entire column. A heightmap can mistake a roof, tree trunk, or other structure for terrain.
+        int baseY = Mth.floor(p.y);
+        int x = Mth.floor(p.x), z = Mth.floor(p.z);
+        int bestY = Integer.MIN_VALUE;
+        double bestDelta = Double.MAX_VALUE;
+        for (int y = baseY + 8; y >= baseY - 12; y--) {
+            BlockPos feet = new BlockPos(x, y, z);
+            BlockPos below = feet.below();
+            if (!level.getFluidState(feet).isEmpty()
+                    || !level.getBlockState(below).isFaceSturdy(level, below, net.minecraft.core.Direction.UP)
+                    || !level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
+                    || !level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty())
+                continue;
+            double delta = Math.abs(y - p.y);
+            if (delta < bestDelta) { bestDelta = delta; bestY = y; }
+        }
+        if (bestY != Integer.MIN_VALUE) return new Vec3(p.x, bestY, p.z);
+
+        // Fallback for unusual blocks or positions where no nearby walkable surface was found.
         BlockPos bp = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, BlockPos.containing(p.x, 0, p.z));
         return new Vec3(p.x, bp.getY(), p.z);
     }
