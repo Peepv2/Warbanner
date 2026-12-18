@@ -458,10 +458,11 @@ public class SquadManager {
             return;
         }
         float rate = turnRate(sq, mine.size(), pace);
-        if (d > 6) {
-            float head = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
-            if (Math.abs(Mth.wrapDegrees(head - sq.yaw)) > 25f) sq.yaw = Mth.approachDegrees(sq.yaw, head, rate);   // deadband: no wobble
-        } // Keep the travel bearing until arrival; turning to goalYaw inside this radius caused oscillation.
+        // Keep the ordered formation facing throughout the march. Turning the whole slot grid
+        // toward the travel bearing and then back toward goalYaw made the ranks wheel twice,
+        // forcing outside soldiers to run around their places and sometimes spin the line.
+        if (wantsYaw && Math.abs(Mth.wrapDegrees(sq.goalYaw - sq.yaw)) > 2f)
+            sq.yaw = Mth.approachDegrees(sq.yaw, sq.goalYaw, rate);
 
         long lagging = mine.stream().filter(s -> s.assistTarget == null && s.slot != null
                 && s.distanceToSqr(s.slot) > tetherDist(pace) * tetherDist(pace)).count();
