@@ -74,6 +74,16 @@ public class SquadManager {
         return squad;
     }
 
+    /** Re-equips every loaded man in a squad with an equipment set. */
+    public static void setKit(MinecraftServer server, Squad sq, Kit kit) {
+        sq.kit = kit;
+        ServerLevel lvl = server.getLevel(sq.dimension);
+        if (lvl == null) return;
+        for (UUID u : sq.members) {
+            if (lvl.getEntity(u) instanceof SoldierEntity s) { s.applyUnit(sq.unit, sq.team); kit.apply(s, sq.unit); }
+        }
+    }
+
     public static void remove(MinecraftServer server, int id) {
         Squad sq = SQUADS.remove(id);
         if (sq == null) return;
@@ -113,6 +123,10 @@ public class SquadManager {
     }
 
     private static final int UPDATE_TICKS = 5;
+
+    /** How far behind his place a man may be before the formation waits for him, and how many such men it tolerates. */
+    private static double tetherDist(Pace p) { return p == Pace.CHARGE ? 5.0 : p == Pace.RUN ? 3.5 : 3.0; }
+    private static double tetherFrac(Pace p) { return p == Pace.CHARGE ? 0.6 : p == Pace.RUN ? 0.4 : 0.25; }
 
     private static void notifyOwner(MinecraftServer server, Squad sq, String text) {
         if (sq.owner == null) return;
@@ -257,6 +271,7 @@ public class SquadManager {
 
             holdRanks(level, sq, mine, threats, ctx, eff, avgStamina);
             drainStamina(mine);
+            ShieldPush.update(sq, mine, level);
         }
     }
 
@@ -313,12 +328,14 @@ public class SquadManager {
             return;
         }
         float rate = turnRate(sq, mine.size(), pace);
-        if (d > 6) sq.yaw = Mth.approachDegrees(sq.yaw, (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG), rate);
-        else if (wantsYaw) sq.yaw = Mth.approachDegrees(sq.yaw, sq.goalYaw, rate);
+        if (d > 6) {
+            float head = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
+            if (Math.abs(Mth.wrapDegrees(head - sq.yaw)) > 25f) sq.yaw = Mth.approachDegrees(sq.yaw, head, rate);   // deadband: no wobble
+        } else if (wantsYaw && Math.abs(Mth.wrapDegrees(sq.goalYaw - sq.yaw)) > 25f) sq.yaw = Mth.approachDegrees(sq.yaw, sq.goalYaw, rate);
 
         long lagging = mine.stream().filter(s -> s.assistTarget == null && s.slot != null
-                && s.distanceToSqr(s.slot) > 9.0).count();
-        if (lagging * 4 > mine.size()) return;         // let the ranks close up
+                && s.distanceToSqr(s.slot) > tetherDist(pace) * tetherDist(pace)).count();
+        if (lagging > mine.size() * tetherFrac(pace)) return;   // let the ranks close up (a charge barely waits)
 
         double step = Math.min(d, pace.anchorStep * UPDATE_TICKS);
         sq.anchor = sq.anchor.add(dx / d * step, 0, dz / d * step);
@@ -357,8 +374,8 @@ public class SquadManager {
 
         // men out on assist missions are not "behind": only the ranks themselves have to be closed up
         long lagging = mine.stream().filter(s -> s.assistTarget == null && s.slot != null
-                && (s.slot.x - s.getX()) * (s.slot.x - s.getX()) + (s.slot.z - s.getZ()) * (s.slot.z - s.getZ()) > 4.0).count();
-        if (lagging * 3 > mine.size()) return;         // wait for the ranks to close up
+                && (s.slot.x - s.getX()) * (s.slot.x - s.getX()) + (s.slot.z - s.getZ()) * (s.slot.z - s.getZ()) > tetherDist(pace) * tetherDist(pace)).count();
+        if (lagging > mine.size() * tetherFrac(pace)) return;   // wait for the ranks to close up (a charge barely waits)
 
         double move = Mth.clamp(gap - Math.max(1.6, sq.unit.reach * 0.8), 0.0, pace.engageStep);
         sq.anchor = sq.anchor.add(fx * move, 0, fz * move);
@@ -459,7 +476,8 @@ public class SquadManager {
                 Vec3 c = sq.centroid != null ? sq.centroid : sq.anchor;
                 list.add(new SquadInfo(sq.id, sq.team, c.x, c.y, c.z, sq.members.size(), sq.formation.ordinal(),
                         sq.effectiveWidth(), sq.healthPct, sq.unit.ordinal(), sq.yaw, canCommand(p, sq), sq.hold,
-                        sq.pace.ordinal(), sq.staminaPct, sq.morale, sq.confidentN, sq.worriedN, sq.shakenN, sq.routingN));
+                        sq.pace.ordinal(), sq.staminaPct, sq.morale, sq.confidentN, sq.worriedN, sq.shakenN, sq.routingN,
+                        sq.kit.ordinal(), sq.shieldCount, sq.shoveReady));
             }
             PacketDistributor.sendToPlayer(p, new SquadSyncPayload(list));
         }

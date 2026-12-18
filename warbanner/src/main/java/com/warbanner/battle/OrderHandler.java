@@ -54,11 +54,16 @@ public class OrderHandler {
             }
             return;
         }
+        if (o.kind() == 7) {                       // shield push: every ready shield-bearer shoves his foe
+            for (Squad s : squads) s.shoveUntil = p.level().getGameTime() + ShieldPush.ORDER_WINDOW;
+            return;
+        }
         if (o.kind() == 6) {                       // movement order: walk / run / charge (formation field = ordinal)
             if (o.formation() < 0 || o.formation() >= Pace.values().length) return;
             Pace pace = Pace.of(o.formation());
             for (Squad s : squads) {
                 s.pace = pace;
+                if (pace != Pace.WALK) s.hold = false;        // a held line cannot run or charge
                 if (pace == Pace.CHARGE && s.attackTarget == 0 && s.centroid != null) {
                     Squad foe = SquadManager.nearestEnemySquad(s, CHARGE_SEEK_RADIUS);   // a charge needs someone to hit
                     if (foe != null) { s.attackTarget = foe.id; s.hold = false; }

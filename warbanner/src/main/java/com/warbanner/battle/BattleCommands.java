@@ -90,6 +90,19 @@ public class BattleCommands {
                         c.getSource().sendSuccess(() -> Component.literal("Squad #" + s.id + " ordered to " + s.pace.label.toLowerCase()), false);
                         return 1;
                     }))))
+            .then(Commands.literal("kit").then(Commands.argument("id", IntegerArgumentType.integer(1))
+                .then(Commands.argument("kit", StringArgumentType.word())
+                    .suggests((c, b) -> SharedSuggestionProvider.suggest(
+                        Arrays.stream(Kit.values()).filter(Kit::available).map(k -> k.name().toLowerCase()), b))
+                    .executes(c -> {
+                        Squad s = SquadManager.get(IntegerArgumentType.getInteger(c, "id"));
+                        if (s == null) { c.getSource().sendFailure(Component.literal("No such squad")); return 0; }
+                        Kit k = Kit.parse(StringArgumentType.getString(c, "kit"));
+                        if (!k.available()) { c.getSource().sendFailure(Component.literal(k.label + " needs the mod '" + k.modId + "'")); return 0; }
+                        SquadManager.setKit(c.getSource().getServer(), s, k);
+                        c.getSource().sendSuccess(() -> Component.literal("Squad #" + s.id + " now equipped: " + k.label), false);
+                        return 1;
+                    }))))
             .then(Commands.literal("debug").executes(BattleCommands::debug)));
     }
 
@@ -109,7 +122,7 @@ public class BattleCommands {
     }
 
     private static int debug(CommandContext<CommandSourceStack> c) {
-        c.getSource().sendSuccess(() -> Component.literal("Warbanner build 4.5 (individual morale) | Kingdom Come Combat loaded: " + WarBanner.kingdomCombat()
+        c.getSource().sendSuccess(() -> Component.literal("Warbanner build 4.6 (kits, shield push, rally fix) | Kingdom Come Combat loaded: " + WarBanner.kingdomCombat()
                 + " | KCC attack-turn bridge active: " + KccBridge.active()), false);
         for (Squad s : SquadManager.all())
             c.getSource().sendSuccess(() -> Component.literal("#" + s.id + " ordered " + s.pace.label + " / holding "

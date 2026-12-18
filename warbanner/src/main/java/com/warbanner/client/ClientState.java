@@ -25,7 +25,7 @@ public class ClientState {
         List<SquadInfo> out = new ArrayList<>();
         for (SquadInfo s : squads)
             out.add(!ids.contains(s.id()) ? s : new SquadInfo(s.id(), s.team(), s.x(), s.y(), s.z(), s.count(), f,
-                    Formation.values()[f].defaultWidth(), s.health(), s.unit(), s.yaw(), s.mine(), s.hold(), s.pace(), s.stamina(), s.morale(), s.confident(), s.worried(), s.shaken(), s.routing()));
+                    Formation.values()[f].defaultWidth(), s.health(), s.unit(), s.yaw(), s.mine(), s.hold(), s.pace(), s.stamina(), s.morale(), s.confident(), s.worried(), s.shaken(), s.routing(), s.kit(), s.shields(), s.shoveReady()));
         squads = out;
     }
 
@@ -34,7 +34,7 @@ public class ClientState {
         for (SquadInfo s : squads) {
             if (!ids.contains(s.id()) || Formation.values()[s.formation()] == Formation.WEDGE) { out.add(s); continue; }
             int w = Mth.clamp(s.width() + delta, 1, Math.max(1, s.count()));
-            out.add(new SquadInfo(s.id(), s.team(), s.x(), s.y(), s.z(), s.count(), s.formation(), w, s.health(), s.unit(), s.yaw(), s.mine(), s.hold(), s.pace(), s.stamina(), s.morale(), s.confident(), s.worried(), s.shaken(), s.routing()));
+            out.add(new SquadInfo(s.id(), s.team(), s.x(), s.y(), s.z(), s.count(), s.formation(), w, s.health(), s.unit(), s.yaw(), s.mine(), s.hold(), s.pace(), s.stamina(), s.morale(), s.confident(), s.worried(), s.shaken(), s.routing(), s.kit(), s.shields(), s.shoveReady()));
         }
         squads = out;
     }
@@ -43,7 +43,7 @@ public class ClientState {
         List<SquadInfo> out = new ArrayList<>();
         for (SquadInfo s : squads)
             out.add(!ids.contains(s.id()) ? s : new SquadInfo(s.id(), s.team(), s.x(), s.y(), s.z(), s.count(),
-                    s.formation(), s.width(), s.health(), s.unit(), s.yaw(), s.mine(), hold, s.pace(), s.stamina(), s.morale(), s.confident(), s.worried(), s.shaken(), s.routing()));
+                    s.formation(), s.width(), s.health(), s.unit(), s.yaw(), s.mine(), hold, s.pace(), s.stamina(), s.morale(), s.confident(), s.worried(), s.shaken(), s.routing(), s.kit(), s.shields(), s.shoveReady()));
         squads = out;
     }
 
@@ -51,7 +51,7 @@ public class ClientState {
         List<SquadInfo> out = new ArrayList<>();
         for (SquadInfo s : squads)
             out.add(!ids.contains(s.id()) ? s : new SquadInfo(s.id(), s.team(), s.x(), s.y(), s.z(), s.count(),
-                    s.formation(), s.width(), s.health(), s.unit(), s.yaw(), s.mine(), s.hold(), pace, s.stamina(), s.morale(), s.confident(), s.worried(), s.shaken(), s.routing()));
+                    s.formation(), s.width(), s.health(), s.unit(), s.yaw(), s.mine(), s.hold(), pace, s.stamina(), s.morale(), s.confident(), s.worried(), s.shaken(), s.routing(), s.kit(), s.shields(), s.shoveReady()));
         squads = out;
     }
 }

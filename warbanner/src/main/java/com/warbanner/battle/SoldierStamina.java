@@ -24,6 +24,18 @@ public final class SoldierStamina {
         return Mth.clamp(s.stamina / CombatService.MAX_STAMINA, 0f, 1f);
     }
 
+    /** Lifts a man's stamina to at least this fraction (used when a routed man rallies, so KCC lets him fight). */
+    public static void restoreTo(SoldierEntity s, float frac) {
+        if (fraction(s) >= frac) return;
+        if (WarBanner.kingdomCombat()) {
+            try {
+                ServerStaminaState.setCurrent(s, ServerStaminaState.getMax(s) * frac);
+                return;
+            } catch (LinkageError | RuntimeException ignored) { /* fall through */ }
+        }
+        s.stamina = Math.max(s.stamina, CombatService.MAX_STAMINA * frac);
+    }
+
     /** Spends stamina (0-100 scale), flooring at empty. KCC then delays regeneration as it does after any exertion. */
     public static void drain(SoldierEntity s, double amount) {
         if (amount <= 0) return;
