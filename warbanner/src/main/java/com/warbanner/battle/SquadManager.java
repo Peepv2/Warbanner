@@ -311,6 +311,7 @@ public class SquadManager {
         sq.engagedTarget = 0;
         sq.yielding = false;
         sq.hold = false;
+        sq.regroupPace = sq.pace;
         sq.regrouping = true;
         sq.anchor = sq.centroid;
         sq.goal = retreat;
@@ -486,6 +487,7 @@ public class SquadManager {
         if (sq.regrouping && allSettled && sq.routingN == 0
                 && mine.stream().noneMatch(s -> s.tickCount < s.recoverUntil)) {
             sq.regrouping = false;
+            sq.pace = sq.regroupPace;
         }
     }
 
