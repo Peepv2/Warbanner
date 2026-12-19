@@ -430,10 +430,9 @@ final class TacticalAI {
             if (s.assistVia != null && (s.tickCount > s.assistViaUntil || s.distanceToSqr(s.assistVia) < 6.25))
                 s.assistVia = null;                                  // reached the end of the line (or gave up)
             Vec3 p = s.assistVia != null ? s.assistVia : ground.apply(ringWorld(foe, s.assistBearing, ringRadius(s)));
-            retarget(ctx, s, foe, p);
             s.slot = p;
             s.slotYaw = (float) (Mth.atan2(-(foe.getX() - p.x), foe.getZ() - p.z) * Mth.RAD_TO_DEG);
-            retarget(ctx, s, foe);
+            retarget(ctx, s, foe, p);
             free.add(s);
         }
         return free;
