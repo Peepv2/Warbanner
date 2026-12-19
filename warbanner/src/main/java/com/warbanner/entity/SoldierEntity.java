@@ -226,9 +226,9 @@ public class SoldierEntity extends PathfinderMob {
         double v = Math.min(0.2 * pace.speedMod, horizontal * 0.35 + 0.03);
         double mx = dx / horizontal * v, mz = dz / horizontal * v;
         AABB swept = getBoundingBox().expandTowards(mx * 3.0, 0.0, mz * 3.0);
-        boolean enemyInLane = !level().getEntitiesOfClass(SoldierEntity.class, swept,
-                e -> e != this && e.isAlive() && e.team != team).isEmpty();
-        if (!level().noBlockCollision(this, swept) || enemyInLane) return false;
+        boolean soldierInLane = !level().getEntitiesOfClass(SoldierEntity.class, swept,
+                e -> e != this && e.isAlive()).isEmpty();
+        if (!level().noBlockCollision(this, swept) || soldierInLane) return false;
         getNavigation().stop();
         getMoveControl().setWantedPosition(getX(), getY(), getZ(), 0.0);    // cancel any pending turn-to-walk
         setDeltaMovement(mx, getDeltaMovement().y, mz);
@@ -370,9 +370,9 @@ public class SoldierEntity extends PathfinderMob {
                 double v = Math.min(pace.closeSpeed, horizontal * 0.35);
                 double mx = dx / horizontal * v, mz = dz / horizontal * v;
                 AABB swept = getBoundingBox().expandTowards(mx, 0.0, mz);
-                boolean enemyInLane = !level().getEntitiesOfClass(SoldierEntity.class, swept,
-                        e -> e != this && e.isAlive() && e.team != team).isEmpty();
-                if (level().noBlockCollision(this, swept) && !enemyInLane) {
+                boolean soldierInLane = !level().getEntitiesOfClass(SoldierEntity.class, swept,
+                        e -> e != this && e.isAlive()).isEmpty();
+                if (level().noBlockCollision(this, swept) && !soldierInLane) {
                     getNavigation().stop();
                     setDeltaMovement(mx, getDeltaMovement().y, mz);
                 } else {
@@ -391,7 +391,9 @@ public class SoldierEntity extends PathfinderMob {
             double mx = distance > 0.05 ? dx / distance * step : 0.0;
             double mz = distance > 0.05 ? dz / distance * step : 0.0;
             AABB swept = getBoundingBox().expandTowards(mx * 2.0, 0.0, mz * 2.0);
-            if (level().noBlockCollision(this, swept)) {
+            boolean soldierInLane = !level().getEntitiesOfClass(SoldierEntity.class, swept,
+                    e -> e != this && e.isAlive()).isEmpty();
+            if (level().noBlockCollision(this, swept) && !soldierInLane) {
                 getNavigation().stop();
                 getMoveControl().setWantedPosition(goalX, slot.y, goalZ, pace.speedMod);
             } else {
