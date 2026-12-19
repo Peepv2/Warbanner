@@ -134,6 +134,9 @@ public class OrderHandler {
             Pace pace = Pace.of(o.formation());
             for (Squad s : squads) {
                 s.pace = pace;
+                // Regrouping temporarily forces RUN, but a pace order issued during that retreat
+                // must still be the pace restored once the formation has reassembled.
+                if (s.regrouping) s.regroupPace = pace;
                 if (pace != Pace.WALK) s.hold = false;        // a held line cannot run or charge
                 if (pace == Pace.CHARGE && s.centroid != null) {
                     Squad foe = s.attackTarget != 0 ? SquadManager.get(s.attackTarget)
