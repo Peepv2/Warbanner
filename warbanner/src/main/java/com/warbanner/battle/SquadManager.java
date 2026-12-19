@@ -888,17 +888,16 @@ public class SquadManager {
         List<SoldierEntity> formed = new ArrayList<>(mine);
         formed.removeAll(free);
 
-        // Keep the squad's full formation geometry while helpers are away. Empty posts stay
-        // empty instead of compressing the whole line every time a soldier leaves to assist.
+        // Keep the layout sized to the soldiers currently holding ranks. Assistants are
+        // temporarily outside the formation; retaining their empty posts made the fallback
+        // nearest-slot logic pull other soldiers out of their assigned places and churn the line.
         if (sq.goal == null && sq.travelWidth != 0) {
             setTravelWidth(sq, mine, 0);
             sq.travelWidthCandidate = 0;
             sq.travelWidthCandidateTicks = 0;
         }
         int slotWidth = sq.goal != null && sq.travelWidth > 0 ? sq.travelWidth : sq.width;
-        List<Vec3> slots = sq.formation.slots(mine.size(), sq.anchor, sq.yaw, slotWidth);
-        if (formed.stream().anyMatch(s -> s.slotIndex < 0 || s.slotIndex >= slots.size()))
-            matchSlots(level, formed, slots);
+        List<Vec3> slots = sq.formation.slots(formed.size(), sq.anchor, sq.yaw, slotWidth);
         List<SoldierEntity> pool = new ArrayList<>(formed);
         List<SoldierEntity> idle = new ArrayList<>();
         Set<UUID> supportOnly = new HashSet<>();
@@ -968,58 +967,6 @@ public class SquadManager {
     }
 
     /** Keeps a soldier in his assigned slot so proximity changes do not make ranks swap places. */
-    /**
-     * Gives every man the closest free slot, nearest pairs first. Dealing slots front-rank-first made men cross the
-     * whole formation to reach a front place; this keeps each man's walk short and the paths from crossing.
-     */
-    private static void matchSlots(ServerLevel level, List<SoldierEntity> men, List<Vec3> slots) {
-        if (men.isEmpty() || slots.isEmpty()) return;
-        boolean[] slotTaken = new boolean[slots.size()];
-        List<SoldierEntity> unassigned = new ArrayList<>();
-
-        // Preserve every valid, unique assignment. Only soldiers whose post disappeared
-        // (death/assist return/formation-size change) are matched again.
-        for (SoldierEntity soldier : men) {
-            int index = soldier.slotIndex;
-            if (index >= 0 && index < slots.size() && !slotTaken[index]) {
-                slotTaken[index] = true;
-            } else {
-                soldier.slotIndex = -1;
-                unassigned.add(soldier);
-            }
-        }
-
-        List<Integer> freeSlots = new ArrayList<>();
-        for (int i = 0; i < slots.size(); i++) if (!slotTaken[i]) freeSlots.add(i);
-        int n = Math.min(unassigned.size(), freeSlots.size());
-        if (n == 0) return;
-
-        double[] distances = new double[unassigned.size() * freeSlots.size()];
-        Integer[] pairs = new Integer[distances.length];
-        for (int i = 0; i < unassigned.size(); i++) {
-            for (int j = 0; j < freeSlots.size(); j++) {
-                Vec3 p = slots.get(freeSlots.get(j));
-                SoldierEntity soldier = unassigned.get(i);
-                double dx = p.x - soldier.getX(), dz = p.z - soldier.getZ();
-                int pair = i * freeSlots.size() + j;
-                distances[pair] = dx * dx + dz * dz;
-                pairs[pair] = pair;
-            }
-        }
-        Arrays.sort(pairs, Comparator.comparingDouble(pair -> distances[pair]));
-        boolean[] manDone = new boolean[unassigned.size()];
-        boolean[] freeDone = new boolean[freeSlots.size()];
-        int assigned = 0;
-        for (int pair : pairs) {
-            int man = pair / freeSlots.size(), slot = pair % freeSlots.size();
-            if (manDone[man] || freeDone[slot]) continue;
-            unassigned.get(man).slotIndex = freeSlots.get(slot);
-            manDone[man] = true;
-            freeDone[slot] = true;
-            if (++assigned >= n) break;
-        }
-    }
-
     private static SoldierEntity takeForSlot(List<SoldierEntity> pool, Vec3 p, int index) {
         SoldierEntity nearest = nearestTo(pool, p);
         if (nearest == null) return null;
