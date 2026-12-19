@@ -127,9 +127,25 @@ final class ContactLine {
         for (SoldierEntity s : soldiers) {
             if (s.routing || s.assistTarget != null || s.assistVia != null) continue;
             double projection = s.getX() * nx + s.getZ() * nz;
-            if (sideA ? projection < plane - FRONT_BAND : projection > plane + FRONT_BAND) continue;
+            // Only constrain the contact zone. A man who has genuinely worked around or
+            // through a broken section must not be pulled backwards by an infinite plane.
+            if (sideA ? (projection < plane - FRONT_BAND || projection > plane + CONTACT_DEPTH)
+                    : (projection > plane + FRONT_BAND || projection < plane - CONTACT_DEPTH)) continue;
             double lateral = -s.getX() * nz + s.getZ() * nx;
             if (lateral < minLateral - flankMargin || lateral > maxLateral + flankMargin) continue;
+
+            // Treat the frontage as connected where enemy soldiers actually cover it, not as
+            // an invisible wall across every point between the two outermost men. Normal rank
+            // spacing still closes ordinary gaps; a real hole can be exploited.
+            double nearestLane = Double.MAX_VALUE;
+            for (SoldierEntity enemy : opponents) {
+                if (enemy.routing || enemy.assistTarget != null || enemy.assistVia != null) continue;
+                double enemyProjection = enemy.getX() * nx + enemy.getZ() * nz;
+                if (Math.abs(enemyProjection - plane) > CONTACT_DEPTH) continue;
+                double enemyLateral = -enemy.getX() * nz + enemy.getZ() * nx;
+                nearestLane = Math.min(nearestLane, Math.abs(enemyLateral - lateral));
+            }
+            if (nearestLane > Formation.SPACING * 1.65) continue;
             s.limitOn = true;
             s.limDirX = dx;
             s.limDirZ = dz;
