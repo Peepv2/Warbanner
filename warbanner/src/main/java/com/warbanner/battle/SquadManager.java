@@ -316,9 +316,25 @@ public class SquadManager {
             List<SoldierEntity> threats = new ArrayList<>();
             for (Squad o : SQUADS.values()) {
                 if (o.team == sq.team || o.dimension != sq.dimension || o.centroid == null) continue;
-                if (o.centroid.subtract(sq.centroid).horizontalDistanceSqr() > 30.0 * 30.0) continue;
                 List<SoldierEntity> ol = alive.get(o);
-                if (ol != null) for (SoldierEntity x : ol) if (!x.routing) threats.add(x);
+                if (ol == null) continue;
+                boolean squadNearby = o.centroid.subtract(sq.centroid).horizontalDistanceSqr() <= 30.0 * 30.0;
+                for (SoldierEntity enemy : ol) {
+                    if (enemy.routing) continue;
+                    // A squad can stretch far beyond its centroid during a flank, chase, or retreat.
+                    // Keep its nearby soldiers in this formation's threat picture even when the
+                    // enemy squad's average position is outside the normal scan radius.
+                    boolean locallyNearby = squadNearby;
+                    if (!locallyNearby) {
+                        for (SoldierEntity own : mine) {
+                            if (!own.routing && own.distanceToSqr(enemy) <= 30.0 * 30.0) {
+                                locallyNearby = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (locallyNearby) threats.add(enemy);
+                }
             }
 
             // During an explicit attack order, target the assigned squad first. Other squads only
