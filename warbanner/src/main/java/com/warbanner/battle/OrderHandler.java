@@ -64,7 +64,14 @@ public class OrderHandler {
             Squad target = SquadManager.get((int) o.sx());
             if (target == null || target.dimension != p.level().dimension()) return;
             for (Squad s : squads) if (s.team != target.team) {
-                s.attackTarget = target.id; s.hold = false; s.moveOrderActive = false; s.goal = null;
+                s.attackTarget = target.id;
+                s.hold = false;
+                s.moveOrderActive = false;
+                s.goal = null;
+                s.goalYaw = Float.NaN;
+                s.engaged = false;
+                s.engagedTarget = 0;
+                s.yielding = false;
                 if (s.regrouping) s.pace = s.regroupPace;
                 s.regrouping = false;
             }
@@ -93,9 +100,19 @@ public class OrderHandler {
             for (Squad s : squads) {
                 s.pace = pace;
                 if (pace != Pace.WALK) s.hold = false;        // a held line cannot run or charge
-                if (pace == Pace.CHARGE && s.attackTarget == 0 && s.centroid != null) {
-                    Squad foe = SquadManager.nearestEnemySquad(s, CHARGE_SEEK_RADIUS);   // a charge needs someone to hit
-                    if (foe != null) { s.attackTarget = foe.id; s.hold = false; }
+                if (pace == Pace.CHARGE && s.centroid != null) {
+                    Squad foe = s.attackTarget != 0 ? SquadManager.get(s.attackTarget)
+                            : SquadManager.nearestEnemySquad(s, CHARGE_SEEK_RADIUS);
+                    if (foe != null && foe.team != s.team) {
+                        // Charge supersedes a previous move/reform order and commits the squad to its target.
+                        s.attackTarget = foe.id;
+                        s.moveOrderActive = false;
+                        s.goal = null;
+                        s.goalYaw = Float.NaN;
+                        s.engaged = false;
+                        s.engagedTarget = 0;
+                        s.yielding = false;
+                    }
                 }
             }
             return;
