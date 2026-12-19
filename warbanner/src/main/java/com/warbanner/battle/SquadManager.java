@@ -91,6 +91,16 @@ public class SquadManager {
         }
     }
 
+    /** A router who has escaped far enough permanently deserts; remove him from the live army count. */
+    static void desert(SoldierEntity s, Squad sq) {
+        UUID id = s.getUUID();
+        sq.members.remove(id);
+        SOLDIERS.remove(id);
+        if (id.equals(sq.leader)) sq.leader = null;
+        s.getNavigation().stop();
+        s.discard();
+    }
+
     public static void remove(MinecraftServer server, int id) {
         Squad sq = SQUADS.remove(id);
         if (sq == null) return;
