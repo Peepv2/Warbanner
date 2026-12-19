@@ -147,7 +147,7 @@ final class Morale {
                         && (alreadyRouted > 0 || threats.size() >= all.size() * 1.5);
                 if (s.morale <= ROUT_AT && (squadBreaking || hardShock)
                         && (!locked || hardShock)) startRout(s);
-            } else if (s.tickCount - s.routStart >= MIN_FLEE_TICKS && s.morale >= RALLY_AT
+            } else if (!s.deserting && s.tickCount - s.routStart >= MIN_FLEE_TICKS && s.morale >= RALLY_AT
                     && nearestDist(s, threats) > SAFE_DIST) {
                 rally(s);
             }
@@ -156,6 +156,7 @@ final class Morale {
 
     private static void startRout(SoldierEntity s) {
         s.routing = true;
+        s.deserting = s.getRandom().nextFloat() < 0.22f; // some broken men abandon the army permanently
         s.routStart = s.tickCount;
         s.fleeGoal = null; s.lastFleePos = null;
         s.combatTarget = null; s.assistTarget = null; s.assistVia = null; s.slot = null;
