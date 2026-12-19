@@ -12,18 +12,21 @@ import java.util.Set;
 public final class KccMixinPlugin implements IMixinConfigPlugin {
     @Override public void onLoad(String mixinPackage) {}
     @Override public String getRefMapperConfig() { return null; }
-    @Override public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+
+    @Override
+    public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
         if (mixinClassName.endsWith("KccCombatModeMixin")
-                || mixinClassName.endsWith("KccCombatInputMixin")
-                || mixinClassName.endsWith("KccCombatAnimationMixin"))
+                || mixinClassName.endsWith("KccClientVanillaAttackMixin")
+                || mixinClassName.endsWith("KccCombatAnimationMixin")) {
             return ModList.get().isLoaded("kingdom_come_combat");
-        if (mixinClassName.endsWith("FreshActionCombatPoseMixin"))
-            return ModList.get().isLoaded("kingdom_come_combat") && ModList.get().isLoaded("freshaction");
-        if (mixinClassName.endsWith("FreshActionFirstPersonContextMixin")
-                || mixinClassName.endsWith("FreshActionIdleWalkMixin"))
-            return ModList.get().isLoaded("freshaction");
+        }
+        if (mixinClassName.endsWith("FreshActionCombatPoseMixin")) {
+            return ModList.get().isLoaded("kingdom_come_combat")
+                    && ModList.get().isLoaded("freshaction");
+        }
         return false;
     }
+
     @Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
     @Override public List<String> getMixins() { return null; }
     @Override public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
