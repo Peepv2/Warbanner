@@ -595,7 +595,11 @@ public class SquadManager {
         }
 
         if (sq.moveOrderActive) {
-            for (SoldierEntity s : mine) { s.assistTarget = null; s.assistVia = null; }
+            for (SoldierEntity s : mine) {
+                if (s.assistTarget != null) s.slotIndex = -1;
+                s.assistTarget = null;
+                s.assistVia = null;
+            }
         }
         List<SoldierEntity> free = (sq.regrouping || sq.moveOrderActive)
                 ? new ArrayList<>() : TacticalAI.keepAssists(sq, mine, ctx, pace, ground);
@@ -629,6 +633,7 @@ public class SquadManager {
                         : threats;
             SoldierEntity best = TacticalAI.pickDirect(s, p, immediateThreats, ctx, ratio);
             if (sq.regrouping) {
+                if (s.assistTarget != null) s.slotIndex = -1;
                 s.assistTarget = null;
                 s.assistVia = null;
             }
