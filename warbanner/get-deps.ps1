@@ -57,45 +57,22 @@ Get-ModrinthFile -Project "player-animation-library" -ExpectedFilePattern '^Play
 Get-ModrinthFile -Project "entity-model-features" -ExpectedFilePattern '^entity_model_features-3\.3\.16-1\.21-neoforge\.jar$' -Loader "neoforge" -Destination $mods
 Get-ModrinthFile -Project "entitytexturefeatures" -ExpectedFilePattern '^entity_texture_features-7\.2\.10-1\.21-neoforge\.jar$' -Loader "neoforge" -Destination $mods
 
-function Get-ModrinthPack([string]$Project, [string]$Destination, [string]$ExpectedFilePattern) {
-    $versions = @(Invoke-RestMethod -Uri "https://api.modrinth.com/v2/project/$Project/version")
-    $files = @(
-        foreach ($version in $versions) {
-            foreach ($candidate in $version.files) {
-                if ($candidate.url -and $candidate.filename -match $ExpectedFilePattern) {
-                    [pscustomobject]@{ File = $candidate }
-                }
-            }
-        }
-    )
-
-    if ($files.Count -eq 0) {
-        throw "No resource-pack file matching '$ExpectedFilePattern' found for '$Project'."
+function Get-CurseForgePack([string]$FileId, [string]$FileName, [string]$Destination, [string]$Prefix) {
+    # CurseForge file IDs are pinned so the installer cannot drift to a release
+    # for a different Minecraft generation.
+    Get-ChildItem $Destination -Filter "$Prefix*.zip" -File -ErrorAction SilentlyContinue | Remove-Item -Force
+    $url = "https://www.curseforge.com/minecraft/texture-packs/$(
+        if ($Prefix -eq "FreshAnimations_") { "fresh-animations" } else { "fa-player-extension" }
+    )/download/$FileId/file"
+    $output = Join-Path $Destination $FileName
+    Invoke-WebRequest -Uri $url -OutFile $output
+    if (-not (Test-Path $output) -or (Get-Item $output).Length -lt 10000) {
+        throw "CurseForge download for '$FileName' did not produce a valid pack file."
     }
-
-    $file = ($files | Select-Object -First 1).File
-    # Remove previous versions of this pack so an incompatible zip cannot remain enabled.
-    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($file.filename)
-    $prefix = if ($Project -eq "fresh-animations") { "FreshAnimations_" } else { "FA+Player-" }
-    Get-ChildItem $Destination -Filter "$prefix*.zip" -File -ErrorAction SilentlyContinue | Remove-Item -Force
-
-    $output = Join-Path $Destination $file.filename
-    Invoke-WebRequest -Uri $file.url -OutFile $output
-    Write-Host "Downloaded $($file.filename)"
+    Write-Host "Downloaded $FileName"
 }
 
-Get-ModrinthPack -Project "fresh-animations" -Destination $packs -ExpectedFilePattern '^FreshAnimations_.*_1\.20\+\.zip
-Get-ModrinthPack -Project "fa-player-extension" -Destination $packs -ExpectedFilePattern '^FA\+Player-v1\.1\.zip
-
-Write-Host "Enable both packs in Options > Resource Packs. Put Player Extension above Fresh Animations."
-
-Get-ModrinthPack -Project "fa-player-extension" -Destination $packs
-
-Write-Host "Enable both packs in Options > Resource Packs. Put Player Extension above Fresh Animations."
-
-
-Write-Host "Enable both packs in Options > Resource Packs. Put Player Extension above Fresh Animations."
-
-Get-ModrinthPack -Project "fa-player-extension" -Destination $packs
+Get-CurseForgePack -FileId "9394023" -FileName "FreshAnimations_v1.11.2_1.20.zip" -Destination $packs -Prefix "FreshAnimations_"
+Get-CurseForgePack -FileId "8245230" -FileName "FA+Player-v1.1.zip" -Destination $packs -Prefix "FA+Player-"
 
 Write-Host "Enable both packs in Options > Resource Packs. Put Player Extension above Fresh Animations."
