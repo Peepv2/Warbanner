@@ -165,6 +165,9 @@ public class SoldierEntity extends PathfinderMob {
         if (wrongTarget || tickCount >= navRepathAt) {
             if (nav.moveTo(x, y, z, pace.speedMod) && !nav.isDone()) {
                 navWasInProgress = true;
+                navProgressNode = -1;
+                navProgressPosition = position();
+                navProgressTick = tickCount;
                 navRepathAt = tickCount + 100; // periodically refresh long paths as the battlefield changes
             } else {
                 nav.stop();
