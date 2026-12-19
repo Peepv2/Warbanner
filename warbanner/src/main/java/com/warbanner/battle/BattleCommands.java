@@ -141,7 +141,7 @@ public class BattleCommands {
     }
 
     private static int debug(CommandContext<CommandSourceStack> c) {
-        c.getSource().sendSuccess(() -> Component.literal("Warbanner build 4.9 (foundation 4.8 + automatic shield push, human touches) | Kingdom Come Combat loaded: " + WarBanner.kingdomCombat()
+        c.getSource().sendSuccess(() -> Component.literal("Warbanner build 4.10 (slot alignment and formation-facing polish) | Kingdom Come Combat loaded: " + WarBanner.kingdomCombat()
                 + " | KCC attack-turn bridge active: " + KccBridge.active() + " | contact lines: " + ContactLine.active()), false);
         for (Squad s : SquadManager.all())
             c.getSource().sendSuccess(() -> Component.literal("#" + s.id + " ordered " + s.pace.label + " / holding "
