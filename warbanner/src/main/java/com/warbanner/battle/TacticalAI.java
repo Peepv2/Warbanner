@@ -72,7 +72,9 @@ final class TacticalAI {
         // Keep even fights distributed: one assigned attacker per foe at parity, two when
         // we have a clear edge, and three only when we substantially outnumber them.
         int base = ratio >= 2.5 ? 3 : ratio >= 1.5 ? 2 : 1;
-        if (occupied && ratio >= 1.5) base++;
+        // Even at parity, a busy defender can handle a second opponent approaching from a different lane.
+        // Keep the extra attacker bounded so this opens the rear rank without creating a dogpile.
+        if (occupied) base++;
         if (shielded && ratio >= 2.5) base++;
         return Math.min(4, base);
     }
@@ -308,10 +310,14 @@ final class TacticalAI {
         double r = ringRadius(s);
         double exposure = (occupied(foe) ? 2.5 : 1.5) + (foe.unit.shielded ? 1.0 : 0.0);
         List<Vec3> claimed = ctx.claims.getOrDefault(foe.getUUID(), List.of());
-        // In an even fight, use the front and flanks. With a clear numerical edge,
-        // rear-side positions become available, but flankWaypoint routes around the
-        // end of the intact rank instead of sending the helper through its back.
-        double[] approachAngles = allowRear
+        Squad enemyFormation = SquadManager.get(foe.squadId);
+        boolean intactRank = enemyFormation != null && !enemyFormation.routed
+                && enemyFormation.members.size() >= 3;
+        // Keep helpers on the front and flanks of a formed enemy line. Rear approaches are
+        // reserved for isolated or routed enemies; otherwise multiple helpers converge behind
+        // the same rank and turn the engagement into a circle around a small knot of soldiers.
+        boolean useRear = allowRear && !intactRank;
+        double[] approachAngles = useRear
                 ? new double[]{0.0, Math.PI / 4.0, -Math.PI / 4.0, Math.PI / 2.0,
                         -Math.PI / 2.0, 3.0 * Math.PI / 4.0, -3.0 * Math.PI / 4.0, Math.PI}
                 : new double[]{0.0, Math.PI / 4.0, -Math.PI / 4.0, Math.PI / 2.0, -Math.PI / 2.0};
