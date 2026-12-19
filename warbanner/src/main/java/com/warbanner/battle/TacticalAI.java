@@ -108,32 +108,36 @@ final class TacticalAI {
         return behind < -2.0 && Math.abs(lateral) <= halfWidth;
     }
 
-    /** A nearby soldier may prioritize an enemy actively attacking a nearby ally who is locally outnumbered. */
+    /** A nearby reserve may reinforce an ally; an already-engaged man only abandons his own fight in a crisis. */
     static boolean defendingAlly(SoldierEntity s, SoldierEntity foe, Context ctx) {
         if (!(foe.combatTarget instanceof SoldierEntity victim) || victim.team != s.team || victim == s) return false;
-        // A single attacker is the ally's own engagement; do not strip another soldier from his opponent.
-        // Two or more nearby attackers make this a genuine support situation.
-        if (ctx.pressure.getOrDefault(victim.getUUID(), 0) < 2) return false;
-        return foe.distanceToSqr(victim) <= sq(foe.unit.reach + 2.5)
-                && s.distanceToSqr(victim) <= 36.0
-                && s.distanceToSqr(foe) <= 64.0;
+        if (foe.distanceToSqr(victim) > sq(foe.unit.reach + 2.5)
+                || s.distanceToSqr(victim) > 36.0 || s.distanceToSqr(foe) > 64.0) return false;
+
+        int pressure = ctx.pressure.getOrDefault(victim.getUUID(), 0);
+        boolean critical = pressure >= 2 || victim.phase() == CombatState.STAGGERED
+                || victim.getHealth() <= victim.getMaxHealth() * 0.45f;
+        boolean reserve = s.combatTarget == null || s.combatTarget == foe || s.assistTarget == foe;
+        return critical || reserve;
     }
 
     /** Lower is better. MAX_VALUE = this foe already has all the attackers he should. */
     private static double score(SoldierEntity s, SoldierEntity c, double dist, Context ctx, double ratio) {
         boolean occ = occupied(c);
         boolean mine = c == s.combatTarget || c == s.assistTarget;
+        boolean support = defendingAlly(s, c, ctx);
         int load = ctx.loads.getOrDefault(c.getUUID(), 0) - (mine ? 1 : 0);
-        // a man who has stood idle in an engaged squad for a while may join a fight that is nominally full
-        if (load >= cap(ratio, occ, c.unit.shielded) + (s.idleTicks > 80 ? 1 : 0)) return Double.MAX_VALUE;
+        // A genuine rescue may add one fighter beyond the normal target cap, never an unlimited dogpile.
+        int targetCap = cap(ratio, occ, c.unit.shielded) + (support ? 1 : 0);
+        // A long-idle reserve may help break a stalemate, but still only one man beyond the normal cap.
+        if (load >= targetCap + (s.idleTicks > 80 && !support ? 1 : 0)) return Double.MAX_VALUE;
         return dist
                 + 0.9 * load
                 + 0.35 * angleBonus(s, c)
-                - (occ ? 1.6 : 0.0)
                 - (attackingPressured(c, ctx) ? 2.2 : 0.0)
                 - (c.combatTarget == s ? 1.5 : 0.0)            // hit back at whoever is hitting me
-                - (defendingAlly(s, c, ctx) ? 3.0 : 0.0)              // intercept a foe attacking a nearby ally
-                - (mine ? 2.0 : 0.0);            // retain a valid target unless another foe is clearly better
+                - (support ? 3.0 : 0.0)                       // reinforce an ally under pressure
+                - (mine ? 2.0 : 0.0);                          // retain a valid target unless another foe is clearly better
     }
 
     // ------------------------------------------------------------------ bookkeeping
@@ -263,6 +267,7 @@ final class TacticalAI {
         for (SoldierEntity s : mine) {
             if (s.assistTarget == null) continue;
             boolean ok = s.assistTarget instanceof SoldierEntity foe && foe.isAlive() && foe.team != s.team
+                    && (sq.attackTarget == 0 || foe.squadId == sq.attackTarget || defendingAlly(s, foe, ctx))
                     && (!sq.hold || defendingAlly(s, foe, ctx)) && !sq.routed && s.staminaFrac >= ASSIST_DROP_STAMINA
                     && s.phase() != CombatState.STAGGERED
                     && s.distanceToSqr(foe) <= sq(pace.assistRadius * 2.0 + 6.0)
