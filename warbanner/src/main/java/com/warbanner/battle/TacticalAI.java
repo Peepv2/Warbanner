@@ -3,6 +3,7 @@ package com.warbanner.battle;
 import com.warbanner.entity.SoldierEntity;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.*;
@@ -92,6 +93,22 @@ final class TacticalAI {
 
     private static boolean blocked(SoldierEntity s, SoldierEntity c) {
         return s.avoidTarget != null && s.tickCount < s.avoidUntil && s.avoidTarget.equals(c.getUUID());
+    }
+
+    /** True when one of our own soldiers physically occupies the attack lane to this foe. */
+    private static boolean friendlyBlocksLane(SoldierEntity s, SoldierEntity foe, List<SoldierEntity> friendlies) {
+        double dx = foe.getX() - s.getX(), dz = foe.getZ() - s.getZ();
+        double lengthSq = dx * dx + dz * dz;
+        if (lengthSq < 1.0e-4) return false;
+        for (SoldierEntity ally : friendlies) {
+            if (ally == s || !ally.isAlive() || Math.abs(ally.getY() - s.getY()) > 1.25) continue;
+            double ax = ally.getX() - s.getX(), az = ally.getZ() - s.getZ();
+            double along = (ax * dx + az * dz) / lengthSq;
+            if (along <= 0.15 || along >= 0.9) continue;
+            double sideX = ax - dx * along, sideZ = az - dz * along;
+            if (sideX * sideX + sideZ * sideZ < 0.55 * 0.55) return true;
+        }
+        return false;
     }
 
     /** Prevent routine attacks through the rear of an intact enemy formation; exposed flanks remain valid. */
@@ -230,8 +247,11 @@ final class TacticalAI {
         if (recovering) limit = Math.min(limit, 2.6);   // just rallied: only fights what is on him
         SoldierEntity best = null;
         double bs = Double.MAX_VALUE;
+        List<SoldierEntity> friendlies = s.level().getEntitiesOfClass(SoldierEntity.class,
+                s.getBoundingBox().inflate(8.0), ally -> ally != s && ally.isAlive() && ally.team == s.team);
         for (SoldierEntity c : threats) {
-            if (!c.isAlive() || blocked(s, c) || behindIntactFormation(s, c)) continue;
+            if (!c.isAlive() || blocked(s, c) || behindIntactFormation(s, c)
+                    || friendlyBlocksLane(s, c, friendlies)) continue;
             // A reserve must enter through the assist system so he gets a real support position
             // and is removed from the slot pool. Assigning him as a direct target kept him planted
             // at his old rank slot, which looked like he was watching the fight instead of helping.
@@ -275,7 +295,8 @@ final class TacticalAI {
         // indefinitely or retain a target that has become invalid / deliberately avoided.
         if (best == null && s.combatTarget instanceof SoldierEntity current
                 && current.isAlive() && current.team != s.team && threats.contains(current)
-                && !blocked(s, current) && !behindIntactFormation(s, current)) {
+                && !blocked(s, current) && !behindIntactFormation(s, current)
+                && !friendlyBlocksLane(s, current, friendlies)) {
             double currentDistance = Math.sqrt(Math.min(current.distanceToSqr(slotPos), current.distanceToSqr(s)));
             double retainRange = Math.max(near + 3.0, Formation.SPACING * 5.0);
             if (currentDistance <= retainRange) best = current;
