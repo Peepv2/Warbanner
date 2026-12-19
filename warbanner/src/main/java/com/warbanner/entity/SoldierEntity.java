@@ -97,6 +97,7 @@ public class SoldierEntity extends PathfinderMob {
     public int fleeStill;
     public int moveDelay;                  // reaction time after a new order, in ticks (set by OrderHandler)
     private final float gait = 0.94f + (getUUID().hashCode() & 0xFF) / 255.0f * 0.12f;   // each man walks a touch differently
+    private final float formationTurnRate = 3.4f + ((getUUID().hashCode() >>> 8) & 0xFF) / 255.0f * 2.6f;
     private final int lookPhase = getUUID().hashCode() & 0x3FF;                  // consecutive updates a router has barely moved
     public boolean reposition;             // out of a fight: walk straight to the slot without turning to face the way he walks
     public int idleTicks;                  // ticks spent in an engaged squad with nothing to hit
@@ -119,6 +120,7 @@ public class SoldierEntity extends PathfinderMob {
     private boolean enemyNear;
 
     private BlockPos trackedNavTarget;
+    private Vec3 trackedNavExactTarget;
     private Vec3 navProgressPosition;
     private int navProgressTick;
     private int navProgressNode = -1;
@@ -128,8 +130,11 @@ public class SoldierEntity extends PathfinderMob {
     public void navigateToSlot(double x, double y, double z) {
         BlockPos target = BlockPos.containing(x, y, z);
         var nav = getNavigation();
-        if (trackedNavTarget == null || !trackedNavTarget.equals(target)) {
+        Vec3 exactTarget = new Vec3(x, y, z);
+        if (trackedNavTarget == null || !trackedNavTarget.equals(target)
+                || trackedNavExactTarget == null || trackedNavExactTarget.distanceToSqr(exactTarget) > 0.01) {
             trackedNavTarget = target;
+            trackedNavExactTarget = exactTarget;
             navProgressPosition = position();
             navProgressTick = tickCount;
             navProgressNode = -1;
@@ -457,7 +462,7 @@ public class SoldierEntity extends PathfinderMob {
             } else {
                 // Use a slow final shuffle only when the complete movement sweep is collision-free.
                 // If a wall, fence, or ledge blocks it, hand the approach back to pathfinding.
-                double v = Math.min(pace.closeSpeed, horizontal * 0.35);
+                double v = Math.min(pace.closeSpeed * gait, horizontal * 0.35);
                 double mx = dx / horizontal * v, mz = dz / horizontal * v;
                 AABB swept = getBoundingBox().expandTowards(mx, 0.0, mz);
                 boolean soldierInLane = !level().getEntitiesOfClass(SoldierEntity.class, swept,
@@ -481,7 +486,7 @@ public class SoldierEntity extends PathfinderMob {
                     e -> e != this && e.isAlive()).isEmpty();
             if (level().noBlockCollision(this, swept) && !soldierInLane) {
                 getNavigation().stop();
-                getMoveControl().setWantedPosition(goalX, slot.y, goalZ, pace.speedMod);
+                getMoveControl().setWantedPosition(goalX, slot.y, goalZ, pace.speedMod * gait);
             } else {
                 navigateToSlot(goalX, slot.y, goalZ);
             }
@@ -492,8 +497,11 @@ public class SoldierEntity extends PathfinderMob {
         if (rear != null) face(rear);                   // someone behind / beside him just hit him: turn to him, keep his place
         else if (t != null && (!reposition || distanceToSqr(t) <= (unit.reach + 1.0) * (unit.reach + 1.0))) face(t);
         else {                                          // turn to the formation's facing smoothly, never snap
-            float y = Mth.approachDegrees(getYRot(), walkedIn && horizontal > 1.5 ? getYRot() : slotYaw, 6f);
-            setYRot(y); setYBodyRot(y); setYHeadRot(y);
+            float targetYaw = walkedIn && horizontal > 1.5 ? getYRot() : slotYaw;
+            float y = Mth.approachDegrees(getYRot(), targetYaw, formationTurnRate);
+            setYRot(y);
+            setYBodyRot(y);
+            setYHeadRot(Mth.approachDegrees(getYHeadRot(), targetYaw, formationTurnRate * 1.65f));
         }
 
         if (t == null && rear == null && horizontal < 0.4 && !routing) {   // standing at ease: now and then glance about
