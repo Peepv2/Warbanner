@@ -168,6 +168,19 @@ final class ContactLine {
         boolean pushB = advantage > 0.0;
         List<SoldierEntity> losing = pushB ? sideB : sideA;
         if (losing == null) return;
+        List<SoldierEntity> opposing = pushB ? sideA : sideB;
+        if (opposing == null || opposing.isEmpty()) return;
+        double minLateral = Double.MAX_VALUE, maxLateral = -Double.MAX_VALUE;
+        for (SoldierEntity enemy : opposing) {
+            if (enemy.routing || enemy.assistTarget != null || enemy.assistVia != null) continue;
+            double enemyProjection = enemy.getX() * nx + enemy.getZ() * nz;
+            if (Math.abs(enemyProjection - plane) > CONTACT_DEPTH) continue;
+            double lateral = -enemy.getX() * nz + enemy.getZ() * nx;
+            minLateral = Math.min(minLateral, lateral);
+            maxLateral = Math.max(maxLateral, lateral);
+        }
+        if (minLateral == Double.MAX_VALUE) return;
+
         double dx = pushB ? nx : -nx, dz = pushB ? nz : -nz;
         double impulse = 0.01 + Math.abs(advantage) * 0.035;
         for (SoldierEntity s : losing) {
@@ -175,6 +188,17 @@ final class ContactLine {
                     || s.phase() == CombatState.STAGGERED) continue;
             double projection = s.getX() * nx + s.getZ() * nz;
             if (Math.abs(projection - plane) > 1.8) continue;
+            double lateral = -s.getX() * nz + s.getZ() * nx;
+            if (lateral < minLateral - Formation.SPACING || lateral > maxLateral + Formation.SPACING) continue;
+            double nearestLane = Double.MAX_VALUE;
+            for (SoldierEntity enemy : opposing) {
+                if (enemy.routing || enemy.assistTarget != null || enemy.assistVia != null) continue;
+                double enemyProjection = enemy.getX() * nx + enemy.getZ() * nz;
+                if (Math.abs(enemyProjection - plane) > CONTACT_DEPTH) continue;
+                double enemyLateral = -enemy.getX() * nz + enemy.getZ() * nx;
+                nearestLane = Math.min(nearestLane, Math.abs(enemyLateral - lateral));
+            }
+            if (nearestLane > Formation.SPACING * 1.65) continue;
             s.setDeltaMovement(s.getDeltaMovement().add(dx * impulse, 0.0, dz * impulse));
         }
     }
