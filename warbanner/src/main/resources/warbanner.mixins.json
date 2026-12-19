@@ -8,9 +8,9 @@
     "KccCombatModeMixin"
   ],
   "client": [
-    "FreshActionCombatPoseMixin",
     "KccClientVanillaAttackMixin",
-    "KccCombatAnimationMixin"
+    "KccCombatAnimationMixin",
+    "KccCombatInputMixin"
   ],
   "injectors": {
     "defaultRequire": 0
