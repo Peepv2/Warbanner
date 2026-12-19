@@ -655,9 +655,11 @@ public class SquadManager {
             sq.formationPathNode++;
         }
 
-        if (path.canReach()) return groundAt(level, sq.goal);
-        // The navigator found only a partial route. Once the formation reaches its end,
-        // calculate again from the new position instead of pushing the anchor through terrain.
+        if (path.canReach() && sq.anchor.subtract(sq.goal).horizontalDistanceSqr() <= 4.0
+                && Math.abs(sq.anchor.y - sq.goal.y) <= 1.0)
+            return groundAt(level, sq.goal);
+        // The navigator found only a partial route, or the goal shifted away from the route's end.
+        // Recalculate from the new position instead of pushing the anchor through terrain.
         sq.formationPath = null;
         sq.formationPathRefreshAt = now + 10;
         return null;
