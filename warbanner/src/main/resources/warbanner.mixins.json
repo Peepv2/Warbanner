@@ -8,8 +8,7 @@
     "KccCombatModeMixin"
   ],
   "client": [
-    "FreshActionCombatPoseMixin",
-    "KccLockOnModeMixin"
+    "FreshActionCombatPoseMixin"
   ],
   "injectors": {
     "defaultRequire": 0
