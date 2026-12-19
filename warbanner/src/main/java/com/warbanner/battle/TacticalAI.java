@@ -148,16 +148,31 @@ final class TacticalAI {
         return false;
     }
 
+    /** True only for a live, nearby enemy that actually landed a hit on this soldier very recently. */
+    static boolean isRecentAttacker(SoldierEntity s, SoldierEntity foe) {
+        if (foe == null || foe != s.recentAttacker || !foe.isAlive() || foe.level() != s.level()
+                || foe.team == s.team) return false;
+        int elapsed = s.tickCount - s.lastAttackedTick;
+        return elapsed >= 0 && elapsed <= 30
+                && s.distanceToSqr(foe) <= sq(Math.max(8.0, s.unit.reach + 5.0));
+    }
+
     /** Lower is better. MAX_VALUE = this foe already has all the attackers he should. */
     private static double score(SoldierEntity s, SoldierEntity c, double dist, Context ctx, double ratio) {
+        return score(s, c, dist, ctx, ratio, false);
+    }
+
+    /** A recent attacker may exceed the normal cap briefly: this is self-defense, not a dogpile assignment. */
+    private static double score(SoldierEntity s, SoldierEntity c, double dist, Context ctx, double ratio,
+                                boolean selfDefense) {
         boolean occ = occupied(c);
         boolean mine = c == s.combatTarget || c == s.assistTarget;
         boolean support = defendingAlly(s, c, ctx);
         int load = ctx.loads.getOrDefault(c.getUUID(), 0) - (mine ? 1 : 0);
         // A genuine rescue may add one fighter beyond the normal target cap, never an unlimited dogpile.
         int targetCap = cap(ratio, occ, c.unit.shielded) + (support ? 1 : 0);
-        // A long-idle reserve may help break a stalemate, but still only one man beyond the normal cap.
-        if (load >= targetCap + (s.idleTicks > 80 && !support ? 1 : 0)) return Double.MAX_VALUE;
+        // Self-defense from a recent landed hit is the one exception to attacker caps.
+        if (!selfDefense && load >= targetCap + (s.idleTicks > 80 && !support ? 1 : 0)) return Double.MAX_VALUE;
         return dist
                 + 0.9 * load
                 + 0.35 * angleBonus(s, c)
@@ -249,7 +264,8 @@ final class TacticalAI {
         List<SoldierEntity> friendlies = s.level().getEntitiesOfClass(SoldierEntity.class,
                 s.getBoundingBox().inflate(8.0), ally -> ally != s && ally.isAlive() && ally.team == s.team);
         for (SoldierEntity c : threats) {
-            if (!c.isAlive() || blocked(s, c) || behindIntactFormation(s, c)
+            boolean urgentAttacker = isRecentAttacker(s, c);
+            if (!c.isAlive() || (!urgentAttacker && (blocked(s, c) || behindIntactFormation(s, c)))
                     || friendlyBlocksLane(s, c, friendlies)) continue;
             // A reserve must enter through the assist system so he gets a real support position
             // and is removed from the slot pool. Assigning him as a direct target kept him planted
@@ -257,21 +273,16 @@ final class TacticalAI {
             boolean defending = defendingAlly(s, c, ctx);
             // During a march or regroup the assist system is intentionally disabled. Let nearby
             // defenders engage these threats directly instead of filtering them out with no rescue assigned.
-            if (defending && !allowDirectDefense) continue;
+            if (defending && !allowDirectDefense && !urgentAttacker) continue;
             double d = Math.sqrt(Math.min(c.distanceToSqr(slotPos), c.distanceToSqr(s)));
             double localRadius = Math.max(Math.max(s.unit.reach + 2.5, Formation.SPACING * 4.0),
                     allowDirectDefense ? 8.0 : 0.0);
             boolean localThreat = s.distanceToSqr(c) <= sq(localRadius);
-            // Recovery restriction must take precedence over the local-threat extension.
-            boolean urgentAttacker = c == s.recentAttacker && s.tickCount - s.lastAttackedTick <= 30;
+            // Recovery restriction must take precedence over the local-threat extension,
+            // except that a soldier may always answer an enemy who just landed a hit on him.
             double allowed = recovering && !urgentAttacker ? limit : localThreat ? Math.max(limit, localRadius) : limit;
             if (d > allowed) continue;
-            double sc = score(s, c, d, ctx, ratio);
-            // A landed hit is stronger evidence than the soldier's old target preference.
-            // Briefly prioritize the actual attacker so a man does not keep trading toward
-            // someone else while taking free damage from his flank or rear.
-            if (c == s.recentAttacker && s.tickCount - s.lastAttackedTick <= 30)
-                sc -= c.distanceToSqr(s) <= sq(s.unit.reach + 3.5) ? 9.0 : 5.0;
+            double sc = score(s, c, d, ctx, ratio, urgentAttacker);
             // Prefer taking an available opponent over redirecting into an active duel.
             // This is a soft preference, not a restriction: a soldier may still join that fight
             // when the lane, pressure, or lack of alternatives makes it the right decision.
@@ -298,6 +309,8 @@ final class TacticalAI {
                 if (c == s.combatTarget) lanePenalty *= 0.35;
                 sc += lanePenalty;
             }
+            // Immediate self-defense outranks lane preference and an existing target, but only briefly.
+            if (urgentAttacker) sc -= 18.0;
             if (sc < bs) { bs = sc; best = c; }
         }
         // Target selection needs hysteresis: a moving front, a temporary crowding block, or
@@ -415,10 +428,7 @@ final class TacticalAI {
             s.slotIndex = -1; // assisting men never own a formation slot
             SoldierEntity foe = (SoldierEntity) s.assistTarget;
             SoldierEntity hitBy = s.recentAttacker;
-            if (hitBy != null && hitBy != foe && hitBy.isAlive() && hitBy.team != s.team
-                    && s.tickCount - s.lastAttackedTick <= 30
-                    && s.distanceToSqr(hitBy) <= sq(Math.max(8.0, s.unit.reach + 5.0))
-                    && !blocked(s, hitBy) && !behindIntactFormation(s, hitBy)) {
+            if (hitBy != null && hitBy != foe && isRecentAttacker(s, hitBy)) {
                 foe = hitBy;
                 s.assistTarget = foe;
                 s.assistAngle = pickAngle(s, foe, ctx, true);
