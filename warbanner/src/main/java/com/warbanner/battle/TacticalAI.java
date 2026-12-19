@@ -345,7 +345,7 @@ final class TacticalAI {
         double fraction = pace.freeFraction + (1.0 - pace.freeFraction) * 0.5 * edge;
         int maxFree = sq.hold ? Math.max(1, squadSize / 5)
                 : (int) Math.ceil(squadSize * fraction * Mth.clamp(avgStamina * 1.5f, 0.3f, 1.0f));
-        int budget = Math.min(Math.max(MAX_NEW_ASSISTS, squadSize / 6), maxFree - alreadyFree);
+        int budget = Math.min(MAX_NEW_ASSISTS, maxFree - alreadyFree);
         if (budget <= 0) return;
 
         double radius = sq.hold ? 6.0 : pace.assistRadius * (1.0 + 0.6 * edge);
