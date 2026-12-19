@@ -201,13 +201,6 @@ public class SoldierEntity extends PathfinderMob {
         this.xpReward = 0;
     }
 
-    /** Uses vanilla armor durability handling for every equipped armor piece. */
-    @Override
-    protected void hurtArmor(DamageSource source, float amount) {
-        doHurtEquipment(source, amount, EquipmentSlot.HEAD, EquipmentSlot.CHEST,
-                EquipmentSlot.LEGS, EquipmentSlot.FEET);
-    }
-
     public static AttributeSupplier.Builder createAttributes() {
         return Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0)
