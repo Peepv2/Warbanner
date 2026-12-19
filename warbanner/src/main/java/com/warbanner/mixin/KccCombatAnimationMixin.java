@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class KccCombatAnimationMixin {
     private static boolean warbanner$isCombatModeActive() {
         return Minecraft.getInstance().player != null
+                && LockOnState.locked
                 && (LockOnState.isHardLocked() || LockOnState.isSoftLocked());
     }
     @Inject(
