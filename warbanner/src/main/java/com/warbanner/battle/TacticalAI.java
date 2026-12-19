@@ -179,6 +179,10 @@ final class TacticalAI {
         for (SoldierEntity c : threats) {
             if (!c.isAlive() || blocked(s, c) || behindIntactFormation(s, c)) continue;
             boolean intercept = defendingAlly(s, c, ctx);
+            // A reserve must enter through the assist system so he gets a real support position
+            // and is removed from the slot pool. Assigning him as a direct target kept him planted
+            // at his old rank slot, which looked like he was watching the fight instead of helping.
+            if (intercept) continue;
             double d = Math.sqrt(Math.min(c.distanceToSqr(slotPos), c.distanceToSqr(s)));
             double localRadius = Math.max(s.unit.reach + 2.5, Formation.SPACING * 4.0);
             boolean localThreat = s.distanceToSqr(c) <= sq(localRadius);
