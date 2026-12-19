@@ -16,7 +16,7 @@ foreach ($slug in "forgified-fabric-api", "cloth-config", "player-animation-libr
 }
 
 foreach ($slug in "fresh-animations", "fa-player-extension") {
-    $url = "https://api.modrinth.com/v2/project/$slug/version?loaders=%5B%22minecraft%22%5D&game_versions=%5B%221.21.1%22%5D"
+    $url = "https://api.modrinth.com/v2/project/$slug/version?loaders=%5B%22minecraft%22%5D&game_versions=%5B%221.21.x%22%5D"
     $versions = @(Invoke-RestMethod $url)
     if ($versions.Count -eq 0) { throw "No Minecraft 1.21.1 resource-pack release found for $slug." }
     $version = $versions[0]
