@@ -50,3 +50,9 @@ dependencies {
     // Repackaged library for Jar-in-Jar.
     jarJar files(kingdomCombatJar)
 }
+
+jar {
+    manifest {
+        attributes('MixinConfigs': 'warbanner.mixins.json')
+    }
+}
