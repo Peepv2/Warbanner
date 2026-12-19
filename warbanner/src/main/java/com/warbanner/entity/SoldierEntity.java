@@ -329,8 +329,13 @@ public class SoldierEntity extends PathfinderMob {
         if (assistTarget != null && (!assistTarget.isAlive() || assistTarget.level() != level())) assistTarget = null;
         if (slot == null) return;                      // routing: the squad manager drives us
 
-        // standing at his post but still short of his foe: tells the squad AI to give him another one
-        if (t != null && assistVia == null && distanceToSqr(slot) < 4.0 && distanceToSqr(t) > (unit.reach + 0.9) * (unit.reach + 0.9)) stareTicks++;
+        // Only abandon a target when it is genuinely outside this soldier's engagement leash.
+        // Being a little short of weapon reach is normal in a crowded frontage; clearing that target
+        // every two seconds made men repeatedly stop, reacquire the same enemy, and start again.
+        double staleTargetRange = unit.reach + leash() + 2.0;
+        if (t != null && assistVia == null && distanceToSqr(slot) < 4.0
+                && distanceToSqr(t) > staleTargetRange * staleTargetRange
+                && getNavigation().isDone()) stareTicks++;
         else stareTicks = 0;
 
         double goalX = slot.x, goalZ = slot.z;
