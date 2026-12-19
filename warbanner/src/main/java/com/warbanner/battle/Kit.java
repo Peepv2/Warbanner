@@ -122,7 +122,10 @@ public enum Kit {
     public void apply(SoldierEntity s, UnitType u) {
         if (this == VANILLA || !available()) return;
         set(s, EquipmentSlot.MAINHAND, first(ids(u, "main")));
-        if (u == UnitType.SHIELDMAN) set(s, EquipmentSlot.OFFHAND, first(ids(u, "off")));
+        if (u == UnitType.SHIELDMAN) {
+            Item shield = first(ids(u, "off"));
+            set(s, EquipmentSlot.OFFHAND, shield != null ? shield : Items.SHIELD);
+        }
         set(s, EquipmentSlot.CHEST, first(ids(u, "chest")));
         set(s, EquipmentSlot.LEGS, first(ids(u, "legs")));
         set(s, EquipmentSlot.FEET, first(ids(u, "feet")));
