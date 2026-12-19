@@ -23,6 +23,10 @@ public class CombatEvents {
 
         SoldierEntity attacker = e.getSource().getEntity() instanceof SoldierEntity s ? s : null;
         if (attacker != null && attacker.team == victim.team) { e.setCanceled(true); return; }  // no friendly fire
+        if (attacker != null) {
+            victim.recentAttacker = attacker;
+            victim.lastAttackedTick = victim.tickCount;
+        }
         if (WarBanner.kingdomCombat()) {
             // KCC handles blocks, stamina and stagger. We only add what it does not know about: how tired / shaken the
             // attacker is, and the flank / rear bonus that makes getting round an enemy worth the walk.
