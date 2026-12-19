@@ -631,13 +631,15 @@ public class SquadManager {
                     : sq.moveOrderActive
                         ? threats.stream().filter(c -> c.distanceToSqr(s) <= 64.0).toList()
                         : threats;
-            SoldierEntity best = TacticalAI.pickDirect(s, p, immediateThreats, ctx, ratio);
+            SoldierEntity best = TacticalAI.pickDirect(s, p, immediateThreats, ctx, ratio,
+                    sq.regrouping || sq.moveOrderActive);
             if (sq.regrouping) {
                 if (s.assistTarget != null) s.slotIndex = -1;
                 s.assistTarget = null;
                 s.assistVia = null;
             }
-            boolean peelForSupport = TacticalAI.shouldPeelForSupport(s, threats, ctx);
+            boolean peelForSupport = !sq.regrouping && !sq.moveOrderActive
+                    && TacticalAI.shouldPeelForSupport(s, threats, ctx);
             // Do not drop a soldier's current opponent just because a rescue candidate exists.
             // The assist system will replace the target only if it can actually assign the rescue.
             if (!peelForSupport) TacticalAI.retarget(ctx, s, best);
