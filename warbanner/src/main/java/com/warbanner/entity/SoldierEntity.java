@@ -293,14 +293,6 @@ public class SoldierEntity extends PathfinderMob {
     }
 
     @Override
-    public void aiStep() {
-        // Once close to his assigned post, use the squad's direct steering instead of letting
-        // navigation keep pulling him around. The tick method falls back to navigation if blocked.
-        if (!level().isClientSide && slot != null && distanceToSqr(slot) <= 36.0) getNavigation().stop();
-        super.aiStep();
-    }
-
-    @Override
     public void tick() {
         super.tick();
         if (level().isClientSide) return;
