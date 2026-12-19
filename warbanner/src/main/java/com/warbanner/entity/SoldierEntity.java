@@ -6,6 +6,7 @@ import com.warbanner.battle.CombatState;
 import com.warbanner.battle.Pace;
 import com.warbanner.battle.SquadManager;
 import com.warbanner.battle.UnitType;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -119,6 +120,7 @@ public class SoldierEntity extends PathfinderMob {
         return Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0)
                 .add(Attributes.MOVEMENT_SPEED, 0.25)
+                .add(Attributes.STEP_HEIGHT, 1.0)
                 .add(Attributes.FOLLOW_RANGE, 32.0)
                 .add(Attributes.ATTACK_DAMAGE, 1.0)
                 .add(Attributes.ATTACK_SPEED, 4.0);   // weapons (modded too) lower this, which lengthens the windup
@@ -249,7 +251,7 @@ public class SoldierEntity extends PathfinderMob {
     @Override
     public void aiStep() {
         // cancel any path the combat AI set, so a man in the ranks cannot run off after a foe
-        if (!level().isClientSide && slot != null && distanceToSqr(slot) <= 36.0) getNavigation().stop();
+        if (!level().isClientSide && slot != null && distanceToSqr(slot) <= 6.25) getNavigation().stop();
         super.aiStep();
     }
 
@@ -318,9 +320,11 @@ public class SoldierEntity extends PathfinderMob {
                 float y = Mth.approachDegrees(getYRot(), slotYaw, 6f);
                 setYRot(y); setYBodyRot(y); setYHeadRot(y);
             }
-        } else if (d2 <= 36.0) {                       // catching up
-            getNavigation().stop();
-            getMoveControl().setWantedPosition(goalX, slot.y, goalZ, pace.speedMod);
+        } else if (d2 <= 36.0) {                       // use navigation even while catching up; direct steering gets stuck on small terrain
+            BlockPos targetPos = BlockPos.containing(goalX, slot.y, goalZ);
+            BlockPos currentTarget = getNavigation().getTargetPos();
+            if (currentTarget == null || !currentTarget.equals(targetPos) || getNavigation().isDone())
+                getNavigation().moveTo(goalX, slot.y, goalZ, pace.speedMod);
         }                                              // farther: the squad manager's pathfinding drives us
 
         if (limitOn) {

@@ -123,10 +123,25 @@ final class Morale {
         SoldierEntity leader = null;
         if (sq.leader != null) for (SoldierEntity s : all) if (s.getUUID().equals(sq.leader)) { leader = s; break; }
         if (slowTick) tick(all, threats, leader, ctx);
+
+        // Low morale is an individual warning, not an automatic one-man rout.
+        // A squad breaks when its standing morale collapses, several men have already fled,
+        // or it is badly outnumbered and its morale is failing.
+        int standing = 0, alreadyRouted = 0, moraleTotal = 0;
+        for (SoldierEntity s : all) {
+            if (s.routing) alreadyRouted++;
+            else { standing++; moraleTotal += s.morale; }
+        }
+        double averageMorale = standing == 0 ? 0.0 : (double) moraleTotal / standing;
+        boolean squadBreaking = averageMorale <= 28.0
+                || alreadyRouted >= Math.max(2, (int) Math.ceil(all.size() * 0.20))
+                || (threats.size() >= all.size() * 1.5 && averageMorale <= 38.0);
+
         for (SoldierEntity s : all) {
             if (!s.routing) {
                 boolean locked = s.tickCount < s.rallyLockUntil;
-                if (s.morale <= ROUT_AT && (!locked || s.morale <= HARD_ROUT)) startRout(s);
+                if (s.morale <= ROUT_AT && (squadBreaking || s.morale <= HARD_ROUT)
+                        && (!locked || s.morale <= HARD_ROUT)) startRout(s);
             } else if (s.tickCount - s.routStart >= MIN_FLEE_TICKS && s.morale >= RALLY_AT
                     && (nearestDist(s, threats) > SAFE_DIST || s.morale >= RALLY_AT + 20)) {
                 rally(s);
