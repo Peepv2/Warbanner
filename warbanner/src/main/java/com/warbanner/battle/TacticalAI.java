@@ -3,7 +3,6 @@ package com.warbanner.battle;
 import com.warbanner.entity.SoldierEntity;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.*;
