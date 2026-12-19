@@ -13,6 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -141,7 +142,10 @@ public class BattleCommands {
     }
 
     private static int debug(CommandContext<CommandSourceStack> c) {
-        c.getSource().sendSuccess(() -> Component.literal("Warbanner build 4.10 (slot alignment and formation-facing polish) | Kingdom Come Combat loaded: " + WarBanner.kingdomCombat()
+        boolean combatMode = c.getSource().getEntity() instanceof ServerPlayer player
+                && CombatModeState.isActive(player.getUUID());
+        c.getSource().sendSuccess(() -> Component.literal("Warbanner build 4.11 (KCC combat mode + Fresh Action compatibility) | Kingdom Come Combat loaded: " + WarBanner.kingdomCombat()
+                + " | player combat mode: " + combatMode
                 + " | KCC attack-turn bridge active: " + KccBridge.active() + " | contact lines: " + ContactLine.active()), false);
         for (Squad s : SquadManager.all())
             c.getSource().sendSuccess(() -> Component.literal("#" + s.id + " ordered " + s.pace.label + " / holding "

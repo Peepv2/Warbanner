@@ -1,11 +1,71 @@
-# Downloads the libraries Kingdom Come Combat needs into run\mods
-$dest = Join-Path $PSScriptRoot "run\mods"
-New-Item -ItemType Directory -Force $dest | Out-Null
-foreach ($slug in "forgified-fabric-api", "cloth-config", "player-animation-library") {
-    $url = "https://api.modrinth.com/v2/project/$slug/version?loaders=%5B%22neoforge%22%5D&game_versions=%5B%221.21.1%22%5D"
-    $version = @(Invoke-RestMethod $url)[0]
-    $file = $version.files | Where-Object primary | Select-Object -First 1
-    if (-not $file) { $file = $version.files[0] }
-    Invoke-WebRequest $file.url -OutFile (Join-Path $dest $file.filename)
-    Write-Host "Got $($file.filename)"
+$ErrorActionPreference = "Stop"
+
+# Downloads the exact Minecraft 1.21.1 / NeoForge dependencies, EMF/ETF,
+# and the two Fresh Animations resource packs.
+$mods = Join-Path $PSScriptRoot "run\mods"
+$packs = Join-Path $PSScriptRoot "run\resourcepacks"
+New-Item -ItemType Directory -Force $mods, $packs | Out-Null
+
+# Fresh Action is separate from Fresh Animations and must not be installed.
+Get-ChildItem $mods -Filter "*freshaction*.jar" -File -ErrorAction SilentlyContinue | Remove-Item -Force
+
+# Remove prior copies so incompatible versions cannot remain beside the correct ones.
+$modPatterns = @(
+    "forgified-fabric-api-*.jar",
+    "cloth-config-*.jar",
+    "PlayerAnimationLib*.jar",
+    "player-animation-library*.jar",
+    "entity_model_features-*.jar",
+    "entity_texture_features-*.jar"
+)
+foreach ($pattern in $modPatterns) {
+    Get-ChildItem $mods -Filter $pattern -File -ErrorAction SilentlyContinue | Remove-Item -Force
 }
+
+function Get-ModrinthFile([string]$Project, [string]$ExpectedFilePattern, [string]$Loader, [string]$Destination) {
+    $url = "https://api.modrinth.com/v2/project/$Project/version"
+    $versions = @(Invoke-RestMethod -Uri $url)
+
+    $matches = @(
+        foreach ($version in $versions) {
+            if ($Loader -ne "" -and $version.loaders -notcontains $Loader) { continue }
+            foreach ($candidate in $version.files) {
+                if ($candidate.url -and $candidate.filename -match $ExpectedFilePattern) {
+                    [pscustomobject]@{ File = $candidate }
+                }
+            }
+        }
+    )
+
+    if ($matches.Count -eq 0) {
+        throw "No exact compatible artifact matching '$ExpectedFilePattern' found for Modrinth project '$Project'."
+    }
+
+    $file = ($matches | Select-Object -First 1).File
+    if ($file.filename -match '(^|[^0-9])26\.|mc\.26\.|1\.21\.(?:[2-9]|1[0-9])') {
+        throw "Refusing non-1.21.1 artifact '$($file.filename)' for '$Project'."
+    }
+
+    $output = Join-Path $Destination $file.filename
+    Invoke-WebRequest -Uri $file.url -OutFile $output
+    Write-Host "Downloaded $($file.filename)"
+}
+
+Get-ModrinthFile -Project "forgified-fabric-api" -ExpectedFilePattern '^forgified-fabric-api-0\.116\.15\+2\.3\.6\+1\.21\.1\.jar$' -Loader "neoforge" -Destination $mods
+Get-ModrinthFile -Project "cloth-config" -ExpectedFilePattern '^cloth-config-15\.0\.166-neoforge\.jar$' -Loader "neoforge" -Destination $mods
+Get-ModrinthFile -Project "player-animation-library" -ExpectedFilePattern '^PlayerAnimationLibNeoforge-1\.1\.6\+mc\.1\.21\.1\.jar$' -Loader "neoforge" -Destination $mods
+Get-ModrinthFile -Project "entity-model-features" -ExpectedFilePattern '^entity_model_features-3\.3\.16-1\.21-neoforge\.jar$' -Loader "neoforge" -Destination $mods
+Get-ModrinthFile -Project "entitytexturefeatures" -ExpectedFilePattern '^entity_texture_features-7\.2\.10-1\.21-neoforge\.jar$' -Loader "neoforge" -Destination $mods
+
+# CurseForge serves these files behind a browser-based Cloudflare challenge.
+# Do not use Invoke-WebRequest here: it saves the challenge HTML instead of a ZIP.
+Write-Host ""
+Write-Host "Mod dependencies are installed. Download the two resource packs in your browser:"
+Write-Host "Fresh Animations (1.20+ / includes Minecraft 1.21.1):"
+Write-Host "https://www.curseforge.com/minecraft/texture-packs/fresh-animations/files/9394023"
+Write-Host "Player Extension (includes Minecraft 1.21.1):"
+Write-Host "https://www.curseforge.com/minecraft/texture-packs/fa-player-extension/files/8245230"
+Write-Host ""
+Write-Host "Save both downloaded ZIP files to: $packs"
+Write-Host "Keep the ZIP files compressed; do not extract them."
+Write-Host "Enable both packs in Options > Resource Packs. Put Player Extension above Fresh Animations."

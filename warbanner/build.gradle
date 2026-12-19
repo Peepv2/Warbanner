@@ -50,3 +50,4 @@ dependencies {
     // Repackaged library for Jar-in-Jar.
     jarJar files(kingdomCombatJar)
 }
+
