@@ -69,8 +69,8 @@ final class TacticalAI {
 
     /** Max friends on one foe: grows with our numerical edge; a distracted or shielded foe takes one more. */
     static int cap(double ratio, boolean occupied, boolean shielded) {
-        // Keep even fights distributed: one assigned attacker per foe at parity, two when
-        // we have a clear edge, and three only when we substantially outnumber them.
+        // Keep even fights distributed: one attacker on an unoccupied foe, two on a foe
+        // already busy fighting, and larger groups only when we have a clear numerical edge.
         int base = ratio >= 2.5 ? 3 : ratio >= 1.5 ? 2 : 1;
         // Even at parity, a busy defender can handle a second opponent approaching from a different lane.
         // Keep the extra attacker bounded so this opens the rear rank without creating a dogpile.
