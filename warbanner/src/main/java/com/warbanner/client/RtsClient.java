@@ -40,9 +40,10 @@ public class RtsClient {
                 CombatModeState.set(playerId, false);
             }
 
-            // KCC's own lock-on state is the source of truth: its Tab binding
-            // enters/leaves combat. Mirror transitions to the server for attack gating.
-            boolean combatActive = WarBanner.kingdomCombat() && LockOnState.locked;
+            // KCC's middle-mouse Hard Lock and Tab Soft Lock (free mode) are both valid combat modes.
+            boolean kccLockMode = LockOnState.locked
+                    && (LockOnState.isHardLocked() || LockOnState.isSoftLocked());
+            boolean combatActive = WarBanner.kingdomCombat() && kccLockMode;
             if (CombatModeState.isActive(playerId) != combatActive) {
                 CombatModeState.set(playerId, combatActive);
                 PacketDistributor.sendToServer(new CombatModePayload(combatActive));
