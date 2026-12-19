@@ -116,6 +116,7 @@ public class SoldierEntity extends PathfinderMob {
     private BlockPos trackedNavTarget;
     private Vec3 navProgressPosition;
     private int navProgressTick;
+    private int navProgressNode = -1;
     private int navRepathAt;
     private boolean navWasInProgress;
 
@@ -126,17 +127,26 @@ public class SoldierEntity extends PathfinderMob {
             trackedNavTarget = target;
             navProgressPosition = position();
             navProgressTick = tickCount;
+            navProgressNode = -1;
             navRepathAt = tickCount;
             navWasInProgress = false;
             nav.stop();
         } else if (tickCount - navProgressTick >= 30) {
-            // A path that has not moved the soldier for 1.5 seconds is probably blocked
-            // by terrain or a changing crowd. Drop it and give the navigator a fresh route.
-            if (!nav.isDone() && navProgressPosition != null
-                    && position().distanceToSqr(navProgressPosition) < 0.16) {
+            var path = nav.getPath();
+            int nodeIndex = path == null ? -1 : path.getNextNodeIndex();
+            boolean advanced = nodeIndex > navProgressNode;
+            // Position alone is not enough in a crowded formation: a soldier can move slowly
+            // while still advancing through path nodes. Only treat it as blocked when neither
+            // physical movement nor navigation progress has happened.
+            boolean noProgress = navProgressPosition != null
+                    && position().distanceToSqr(navProgressPosition) < 0.16 && !advanced;
+            if (!nav.isDone() && (nav.isStuck() || noProgress)) {
                 nav.stop();
                 navRepathAt = tickCount;
                 navWasInProgress = false;
+                navProgressNode = -1;
+            } else {
+                navProgressNode = nodeIndex;
             }
             navProgressPosition = position();
             navProgressTick = tickCount;
