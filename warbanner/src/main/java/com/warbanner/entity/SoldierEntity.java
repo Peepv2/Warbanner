@@ -119,7 +119,7 @@ public class SoldierEntity extends PathfinderMob {
     private int navRepathAt;
     private boolean navWasInProgress;
 
-    void navigateToSlot(double x, double y, double z) {
+    public void navigateToSlot(double x, double y, double z) {
         BlockPos target = BlockPos.containing(x, y, z);
         var nav = getNavigation();
         if (trackedNavTarget == null || !trackedNavTarget.equals(target)) {
