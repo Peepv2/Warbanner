@@ -9,9 +9,7 @@
   ],
   "client": [
     "FreshActionCombatPoseMixin",
-    "FreshActionFirstPersonContextMixin",
-    "FreshActionIdleWalkMixin",
-    "KccCombatInputMixin",
+    "KccClientVanillaAttackMixin",
     "KccCombatAnimationMixin"
   ],
   "injectors": {
