@@ -25,6 +25,20 @@ public class OrderHandler {
         }
     }
 
+    /** Explicit orders replace cached marching routes and any temporary narrow-passage frontage. */
+    private static void clearMarchState(ServerPlayer player, Squad squad) {
+        SquadManager.clearFormationRoute(squad);
+        if (squad.travelWidth != 0) {
+            squad.travelWidth = 0;
+            for (UUID id : squad.members) {
+                if (player.serverLevel().getEntity(id) instanceof SoldierEntity soldier)
+                    soldier.slotIndex = -1;
+            }
+        }
+        squad.travelWidthCandidate = 0;
+        squad.travelWidthCandidateTicks = 0;
+    }
+
     public static void apply(ServerPlayer p, OrderPayload o) {
         if (o.ids().isEmpty() || o.ids().size() > 32) return;
         List<Squad> squads = new ArrayList<>();
@@ -68,6 +82,7 @@ public class OrderHandler {
                 s.hold = false;
                 s.moveOrderActive = false;
                 s.goal = null;
+                clearMarchState(p, s);
                 s.goalYaw = Float.NaN;
                 s.engaged = false;
                 s.engagedTarget = 0;
@@ -86,6 +101,7 @@ public class OrderHandler {
                 s.attackTarget = 0; s.engaged = false; s.engagedTarget = 0; s.yielding = false; s.moveOrderActive = false;
                 if (s.regrouping) s.pace = s.regroupPace;
                 s.regrouping = false; s.goal = null;
+                clearMarchState(p, s);
                 s.anchor = s.centroid != null ? s.centroid : s.anchor; s.settled = false;
             }
             return;
@@ -108,6 +124,7 @@ public class OrderHandler {
                         s.attackTarget = foe.id;
                         s.moveOrderActive = false;
                         s.goal = null;
+                        clearMarchState(p, s);
                         s.goalYaw = Float.NaN;
                         s.engaged = false;
                         s.engagedTarget = 0;
@@ -139,6 +156,7 @@ public class OrderHandler {
             s.regrouping = false;
             s.settled = false;
             s.engaged = false; s.engagedTarget = 0; s.yielding = false;
+            clearMarchState(p, s);
             Vec3 target = layout.get(k).anchor();
             Vec3 from = s.centroid != null ? s.centroid : s.anchor;
             double dist = Math.sqrt(target.subtract(from).horizontalDistanceSqr());
