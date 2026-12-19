@@ -146,6 +146,15 @@ final class ContactLine {
                 nearestLane = Math.min(nearestLane, Math.abs(enemyLateral - lateral));
             }
             if (nearestLane > Formation.SPACING * 1.65) continue;
+
+            // A squad can be engaged by more than one enemy formation. Keep the closest
+            // relevant contact boundary instead of letting whichever pair happens to be
+            // processed last overwrite the soldier's movement limit.
+            double candidateDistance = Math.abs(s.getX() * dx + s.getZ() * dz - limit);
+            double currentDistance = s.limitOn
+                    ? Math.abs(s.getX() * s.limDirX + s.getZ() * s.limDirZ - s.limDist)
+                    : Double.MAX_VALUE;
+            if (candidateDistance >= currentDistance) continue;
             s.limitOn = true;
             s.limDirX = dx;
             s.limDirZ = dz;
