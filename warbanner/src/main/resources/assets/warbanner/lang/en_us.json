@@ -2,7 +2,6 @@
   "item.warbanner.command_baton": "Command Baton",
   "entity.warbanner.soldier": "Soldier",
   "key.warbanner.rts": "Toggle RTS Command View",
-  "key.warbanner.combat_mode": "Toggle KCC Combat Mode",
   "key.categories.warbanner": "War Banner",
   "key.warbanner.minimap": "Toggle minimap",
   "key.warbanner.rotate_left": "Rotate camera left",
