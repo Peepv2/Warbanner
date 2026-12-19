@@ -105,7 +105,7 @@ final class Morale {
         for (SoldierEntity s : all) {
             double lead = leaderInfluence(s, leader);
             if (s.routing) {                                   // a fleeing man calms down once he is clear of the enemy
-                int d = nearestDist(s, threats) > SAFE_DIST ? 4 : 0;
+                int d = nearestThreatDistance(s) > SAFE_DIST ? 4 : 0;
                 add(s, d + (int) Math.round(3 * lead));
                 continue;
             }
@@ -153,7 +153,7 @@ final class Morale {
                 if (s.morale <= ROUT_AT && (squadBreaking || hardShock)
                         && (!locked || hardShock)) startRout(s);
             } else if (!s.deserting && s.tickCount - s.routStart >= MIN_FLEE_TICKS && s.morale >= RALLY_AT
-                    && nearestDist(s, threats) > SAFE_DIST) {
+                    && nearestThreatDistance(s) > SAFE_DIST) {
                 rally(s);
             }
         }
