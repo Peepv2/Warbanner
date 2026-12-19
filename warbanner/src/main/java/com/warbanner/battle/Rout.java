@@ -103,6 +103,14 @@ final class Rout {
      */
     private static boolean directFallback(ServerLevel level, SoldierEntity s, List<SoldierEntity> threats, Squad sq,
                                            double speed) {
+        // First look for a lane with no enemy in it. A man in the middle of a melee never has one, and refusing to
+        // move then left glowing routers standing in the fight, so the second pass runs through enemy-held lanes.
+        if (fallbackPass(level, s, threats, sq, speed, true)) return true;
+        return fallbackPass(level, s, threats, sq, speed, false);
+    }
+
+    private static boolean fallbackPass(ServerLevel level, SoldierEntity s, List<SoldierEntity> threats, Squad sq,
+                                        double speed, boolean avoidEnemies) {
         Vec3 away = awayDirection(s, threats, sq);
         double probe = 2.5; // cover the full five-tick squad-update interval at sprint speed
         for (double degrees : ANGLES) {
@@ -111,7 +119,7 @@ final class Rout {
             double dz = away.x * Math.sin(angle) + away.z * Math.cos(angle);
             Vec3 ground = SquadManager.groundAt(level,
                     new Vec3(s.getX() + dx * probe, s.getY(), s.getZ() + dz * probe));
-            if (Math.abs(ground.y - s.getY()) > 1.25) continue;
+            if (Math.abs(ground.y - s.getY()) > 1.6) continue;
 
             BlockPos feet = BlockPos.containing(ground);
             BlockPos below = feet.below();
@@ -125,13 +133,12 @@ final class Rout {
             AABB landing = s.getBoundingBox().move(ground.x - s.getX(), ground.y - s.getY(), ground.z - s.getZ());
             boolean enemyInLane = !level.getEntitiesOfClass(SoldierEntity.class, swept,
                     e -> e != s && e.isAlive() && e.team != s.team).isEmpty();
-            if (!level.noBlockCollision(s, swept) || !level.noBlockCollision(s, landing) || enemyInLane) continue;
+            if (!level.noBlockCollision(s, swept) || !level.noBlockCollision(s, landing) || (avoidEnemies && enemyInLane)) continue;
 
             s.getNavigation().stop();
             s.getMoveControl().setWantedPosition(s.getX() + dx * probe, ground.y, s.getZ() + dz * probe, speed);
             return true;
         }
-        s.getMoveControl().setWantedPosition(s.getX(), s.getY(), s.getZ(), 0.0);
         return false;
     }
 
@@ -188,7 +195,7 @@ final class Rout {
 
         Vec3 chosen = null;
         outer:
-        for (double dist : new double[]{28.0, 20.0, 14.0, 9.0, 5.0}) {
+        for (double dist : new double[]{24.0, 15.0, 9.0}) {
             for (double deg : ANGLES) {
                 double a = deg * Mth.DEG_TO_RAD, ca = Math.cos(a), sa = Math.sin(a);
                 double vx = ux * ca - uz * sa, vz = ux * sa + uz * ca;
@@ -197,7 +204,14 @@ final class Rout {
                 if (!level.hasChunkAt(bp)) continue;
                 Vec3 ground = SquadManager.groundAt(level, new Vec3(x, s.getY(), z));
                 Path p = s.getNavigation().createPath(ground.x, ground.y, ground.z, 1);
-                if (p != null && p.canReach()) { chosen = ground; break outer; }
+                if (p == null) continue;
+                if (p.canReach()) { chosen = ground; break outer; }
+                var end = p.getEndNode();                          // partial path: good enough if it carries him well away
+                if (end != null) {
+                    Vec3 e = new Vec3(end.x + 0.5, end.y, end.z + 0.5);
+                    double gained = (e.x - s.getX()) * ux + (e.z - s.getZ()) * uz;
+                    if (gained >= 6.0) { chosen = e; break outer; }
+                }
             }
         }
         if (chosen == null) {

@@ -448,11 +448,11 @@ public class SquadManager {
         if (sq.goal == null) return;
         double dx = sq.goal.x - sq.anchor.x, dz = sq.goal.z - sq.anchor.z, d = Math.sqrt(dx * dx + dz * dz);
         boolean wantsYaw = !Float.isNaN(sq.goalYaw);
-        if (d < 0.35) {                                // arrived: take up the ordered facing, then stand
+        if (d < 0.35) {                                // arrived: take the ordered facing, the men walk to their new places
             sq.anchor = groundAt(level, sq.goal);
             if (wantsYaw && Math.abs(Mth.wrapDegrees(sq.goalYaw - sq.yaw)) > 2f) {
-                sq.yaw = Mth.approachDegrees(sq.yaw, sq.goalYaw, turnRate(sq, mine.size(), pace));
-                return;
+                sq.yaw = sq.goalYaw;
+                for (SoldierEntity s : mine) s.slotIndex = -1;        // re-deal the slots to the nearest men
             }
             sq.goal = null;
             return;
@@ -461,7 +461,8 @@ public class SquadManager {
         // Keep the ordered formation facing throughout the march. Turning the whole slot grid
         // toward the travel bearing and then back toward goalYaw made the ranks wheel twice,
         // forcing outside soldiers to run around their places and sometimes spin the line.
-        if (wantsYaw && Math.abs(Mth.wrapDegrees(sq.goalYaw - sq.yaw)) > 2f)
+        // Marching toward an enemy the line faces him as it goes; a plain move order keeps its facing until it arrives.
+        if (sq.attackTarget != 0 && wantsYaw && Math.abs(Mth.wrapDegrees(sq.goalYaw - sq.yaw)) > 2f)
             sq.yaw = Mth.approachDegrees(sq.yaw, sq.goalYaw, rate);
 
         long lagging = mine.stream().filter(s -> s.assistTarget == null && s.slot != null
@@ -533,9 +534,11 @@ public class SquadManager {
 
         // Keep slot ownership stable; a soldier is replaced only when he leaves the formed pool or dies.
         List<Vec3> slots = sq.formation.slots(formed.size(), sq.anchor, sq.yaw, sq.width);
+        if (formed.stream().anyMatch(s -> s.slotIndex < 0)) matchSlots(level, formed, slots);
         List<SoldierEntity> pool = new ArrayList<>(formed);
         List<SoldierEntity> idle = new ArrayList<>();
         boolean allSettled = true;
+        int fighting = 0, idling = 0, assisting = 0;
         for (int i = 0; i < slots.size(); i++) {
             Vec3 p = groundAt(level, slots.get(i));
             SoldierEntity s = takeForSlot(pool, p, i);
@@ -557,6 +560,9 @@ public class SquadManager {
             }
             TacticalAI.retarget(ctx, s, best);
             if (best == null) idle.add(s);
+            s.reposition = sq.goal == null && !sq.engaged && !sq.regrouping;   // plain walk-in only outside a fight
+            if (best == null && !threats.isEmpty() && sq.engaged) s.idleTicks += UPDATE_TICKS; else s.idleTicks = 0;
+            if (best != null) fighting++; else idling++;
 
             double dx = p.x - s.getX(), dy = p.y - s.getY(), dz = p.z - s.getZ();
             // A man actively holding off an immediate pursuer should not keep the entire
@@ -568,7 +574,8 @@ public class SquadManager {
 
         if (!sq.regrouping)
             TacticalAI.startAssists(sq, idle, threats, ctx, pace, avgStamina, free.size(), mine.size(), ratio * ContactLine.assistMultiplier(sq), ground);
-        for (SoldierEntity s : mine) if (s.assistTarget != null) drive(s, s.slot);
+        for (SoldierEntity s : mine) if (s.assistTarget != null) { drive(s, s.slot); s.idleTicks = 0; s.reposition = false; assisting++; }
+        sq.fightN = fighting; sq.idleN = idling; sq.assistN = assisting;
         sq.settled = allSettled;
         if (sq.regrouping && sq.goal == null && allSettled && sq.routingN == 0
                 && mine.stream().noneMatch(s -> s.tickCount < s.recoverUntil)) {
@@ -588,6 +595,34 @@ public class SquadManager {
     }
 
     /** Keeps a soldier in his assigned slot so proximity changes do not make ranks swap places. */
+    /**
+     * Gives every man the closest free slot, nearest pairs first. Dealing slots front-rank-first made men cross the
+     * whole formation to reach a front place; this keeps each man's walk short and the paths from crossing.
+     */
+    private static void matchSlots(ServerLevel level, List<SoldierEntity> men, List<Vec3> slots) {
+        int n = Math.min(men.size(), slots.size());
+        if (n == 0) return;
+        double[] dist = new double[n * n];
+        Integer[] order = new Integer[n * n];
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                Vec3 p = slots.get(j);
+                double dx = p.x - men.get(i).getX(), dz = p.z - men.get(i).getZ();
+                dist[i * n + j] = dx * dx + dz * dz;
+                order[i * n + j] = i * n + j;
+            }
+        }
+        Arrays.sort(order, Comparator.comparingDouble(k -> dist[k]));
+        boolean[] manDone = new boolean[n], slotDone = new boolean[n];
+        for (SoldierEntity s : men) s.slotIndex = -1;
+        for (int k : order) {
+            int i = k / n, j = k % n;
+            if (manDone[i] || slotDone[j]) continue;
+            manDone[i] = slotDone[j] = true;
+            men.get(i).slotIndex = j;
+        }
+    }
+
     private static SoldierEntity takeForSlot(List<SoldierEntity> pool, Vec3 p, int index) {
         SoldierEntity nearest = nearestTo(pool, p);
         if (nearest == null) return null;

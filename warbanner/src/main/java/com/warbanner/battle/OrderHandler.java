@@ -14,6 +14,8 @@ import java.util.UUID;
 public class OrderHandler {
     private static final double MAX_ORDER_DIST_SQ = 400.0 * 400.0;
     private static final double CHARGE_SEEK_RADIUS = 80.0;
+    /** Orders shorter than this just re-deal the slots: every man walks to his new place, nobody wheels. */
+    private static final double REFORM_DISTANCE = 24.0;
 
 
     /** A changed formation shape gives every soldier a new nearest slot; keep indices only while geometry is unchanged. */
@@ -112,8 +114,21 @@ public class OrderHandler {
             s.regrouping = false;
             s.settled = false;
             s.engaged = false; s.engagedTarget = 0; s.yielding = false;
-            s.goal = layout.get(k).anchor();               // the anchor marches there at the squad's pace
-            s.goalYaw = layout.get(k).yaw();
+            Vec3 target = layout.get(k).anchor();
+            Vec3 from = s.centroid != null ? s.centroid : s.anchor;
+            double dist = Math.sqrt(target.subtract(from).horizontalDistanceSqr());
+            if (dist <= REFORM_DISTANCE) {
+                // Short order: the new formation exists at once and every man walks straight to his own place,
+                // keeping the way he is facing until he gets there. No wheeling of the whole grid.
+                s.anchor = target;
+                s.yaw = layout.get(k).yaw();
+                s.goal = null;
+                s.goalYaw = Float.NaN;
+                invalidateSlotAssignments(p, s);
+            } else {
+                s.goal = target;                           // long order: the anchor marches at the squad's pace
+                s.goalYaw = layout.get(k).yaw();
+            }
             int nextWidth = layout.get(k).width();
             if (nextWidth > 0) {
                 if (nextWidth != s.effectiveWidth()) invalidateSlotAssignments(p, s);

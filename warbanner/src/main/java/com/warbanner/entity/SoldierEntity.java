@@ -90,6 +90,8 @@ public class SoldierEntity extends PathfinderMob {
     /** 0..1 experience hook: veterans resist panic and are better leaders. Nothing awards it yet (future stage). */
     public float veterancy = 0f;
     public boolean underAttack;            // an enemy is hitting this man right now (refreshed each squad update)
+    public boolean reposition;             // out of a fight: walk straight to the slot without turning to face the way he walks
+    public int idleTicks;                  // ticks spent in an engaged squad with nothing to hit
     public int slotIndex = -1;             // which formation slot he held last update (keeps ranks stable)
     public LivingEntity assistTarget;      // foe he left the line to help against, null = holding his slot
     public double assistBearing;           // world-space direction from the foe to his spot (fixed, so he does not orbit a turning foe)
@@ -210,6 +212,26 @@ public class SoldierEntity extends PathfinderMob {
             }
         }
         if (best != null) setPos(best.x, best.y, best.z);
+    }
+
+    /**
+     * Reforming outside a fight: a man walks straight to his place at a walking pace and keeps the way he is facing
+     * until he is nearly there (the vanilla move control would swing his body round to face every step he takes, which
+     * made whole formations look like they were spinning). Falls back to pathfinding when the straight line is blocked.
+     */
+    private boolean tryWalkIn(double dx, double dy, double dz, double horizontal, LivingEntity t) {
+        if (!reposition || t != null || assistVia != null || assistTarget != null || routing) return false;
+        if (horizontal <= 0.05 || horizontal > 16.0 || Math.abs(dy) > 1.2) return false;
+        double v = Math.min(0.2 * pace.speedMod, horizontal * 0.35 + 0.03);
+        double mx = dx / horizontal * v, mz = dz / horizontal * v;
+        AABB swept = getBoundingBox().expandTowards(mx * 3.0, 0.0, mz * 3.0);
+        boolean enemyInLane = !level().getEntitiesOfClass(SoldierEntity.class, swept,
+                e -> e != this && e.isAlive() && e.team != team).isEmpty();
+        if (!level().noBlockCollision(this, swept) || enemyInLane) return false;
+        getNavigation().stop();
+        getMoveControl().setWantedPosition(getX(), getY(), getZ(), 0.0);    // cancel any pending turn-to-walk
+        setDeltaMovement(mx, getDeltaMovement().y, mz);
+        return true;
     }
 
     public boolean hasShield() {
@@ -334,7 +356,10 @@ public class SoldierEntity extends PathfinderMob {
         double dx = goalX - getX(), dy = slot.y - getY(), dz = goalZ - getZ();
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         double d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 <= 6.25 && Math.abs(dy) <= 0.75) {
+        boolean walkedIn = tryWalkIn(dx, dy, dz, horizontal, t);
+        if (walkedIn) {
+            // moved: formation walk-in
+        } else if (d2 <= 6.25 && Math.abs(dy) <= 0.75) {
             if (horizontal <= 0.05) {
                 getNavigation().stop();
                 setDeltaMovement(0.0, getDeltaMovement().y, 0.0);
@@ -366,7 +391,7 @@ public class SoldierEntity extends PathfinderMob {
         }
         if (t != null) face(t);
         else {                                          // turn to the formation's facing smoothly, never snap
-            float y = Mth.approachDegrees(getYRot(), slotYaw, 6f);
+            float y = Mth.approachDegrees(getYRot(), walkedIn && horizontal > 1.5 ? getYRot() : slotYaw, 6f);
             setYRot(y); setYBodyRot(y); setYHeadRot(y);
         }
 

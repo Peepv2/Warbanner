@@ -27,6 +27,7 @@ public class Squad {
     public boolean settled = true;
     public boolean engaged;      // fighting in formation
     public int engagedTarget;    // enemy squad whose bearing is locked for this engagement
+    public int fightN, idleN, assistN; // last update: men with a foe / without / out of the line assisting (debug)
     public boolean yielding;     // losing the contact-line push; do not advance into the enemy
     public boolean regrouping;  // broken squad has disengaged and is reforming at a safer position
     public Pace regroupPace = Pace.WALK; // pace to restore after the regroup run

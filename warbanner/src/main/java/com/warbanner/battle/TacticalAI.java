@@ -104,7 +104,8 @@ final class TacticalAI {
         boolean occ = occupied(c);
         boolean mine = c == s.combatTarget || c == s.assistTarget;
         int load = ctx.loads.getOrDefault(c.getUUID(), 0) - (mine ? 1 : 0);
-        if (load >= cap(ratio, occ, c.unit.shielded)) return Double.MAX_VALUE;
+        // a man who has stood idle in an engaged squad for a while may join a fight that is nominally full
+        if (load >= cap(ratio, occ, c.unit.shielded) + (s.idleTicks > 80 ? 1 : 0)) return Double.MAX_VALUE;
         return dist
                 + 0.9 * load
                 + 0.35 * angleBonus(s, c)
@@ -284,13 +285,14 @@ final class TacticalAI {
         for (SoldierEntity s : order) {
             if (budget <= 0) break;
             if (s.staminaFrac < ASSIST_MIN_STAMINA || s.morale < 30 || s.tickCount < s.recoverUntil || s.phase() == CombatState.STAGGERED) continue;
-            if (nearest.get(s) > radius * radius) break;            // sorted: the rest are farther still
+            double reachR = radius * (s.idleTicks > 80 ? 1.5 : 1.0);
+            if (nearest.get(s) > reachR * reachR) continue;        // too far for this man (restless men look farther)
             SoldierEntity best = null;
             double bs = Double.MAX_VALUE;
             for (SoldierEntity c : threats) {
                 if (!c.isAlive() || blocked(s, c) || (sq.hold && !defendingAlly(s, c))) continue;
                 double d = Math.sqrt(s.distanceToSqr(c));
-                if (d > radius) continue;
+                if (d > reachR) continue;
                 double sc = score(s, c, d, ctx, ratio);
                 if (sc < bs) { bs = sc; best = c; }
             }
