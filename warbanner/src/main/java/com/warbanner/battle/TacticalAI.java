@@ -182,21 +182,21 @@ final class TacticalAI {
         // step forward (he would just stand there). A holder who is being attacked gets a longer leash (see leash()).
         double near = stand + s.leash() + 0.3;
         double limit = s.hold && !com.warbanner.WarBanner.kingdomCombat() ? Math.max(s.unit.reach + 0.6, near) : near;
-        if (s.tickCount < s.recoverUntil && s.staminaFrac < 0.35f) limit = Math.min(limit, 2.6);   // just rallied: only fights what is on him
+        boolean recovering = s.tickCount < s.recoverUntil && s.staminaFrac < 0.35f;
+        if (recovering) limit = Math.min(limit, 2.6);   // just rallied: only fights what is on him
         SoldierEntity best = null;
         double bs = Double.MAX_VALUE;
         for (SoldierEntity c : threats) {
             if (!c.isAlive() || blocked(s, c) || behindIntactFormation(s, c)) continue;
-            boolean intercept = defendingAlly(s, c, ctx);
             // A reserve must enter through the assist system so he gets a real support position
             // and is removed from the slot pool. Assigning him as a direct target kept him planted
             // at his old rank slot, which looked like he was watching the fight instead of helping.
-            if (intercept) continue;
+            if (defendingAlly(s, c, ctx)) continue;
             double d = Math.sqrt(Math.min(c.distanceToSqr(slotPos), c.distanceToSqr(s)));
             double localRadius = Math.max(s.unit.reach + 2.5, Formation.SPACING * 4.0);
             boolean localThreat = s.distanceToSqr(c) <= sq(localRadius);
-            double allowed = intercept && !(s.tickCount < s.recoverUntil && s.staminaFrac < 0.35f)
-                    ? Math.max(limit, 6.5) : localThreat ? Math.max(limit, localRadius) : limit;
+            // Recovery restriction must take precedence over the local-threat extension.
+            double allowed = recovering ? limit : localThreat ? Math.max(limit, localRadius) : limit;
             if (d > allowed) continue;
             double sc = score(s, c, d, ctx, ratio);
             // During a formed engagement, prefer the enemy in this soldier's own frontage lane.
