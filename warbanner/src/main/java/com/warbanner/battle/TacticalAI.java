@@ -153,7 +153,26 @@ final class TacticalAI {
 
     static void retarget(Context ctx, SoldierEntity s, LivingEntity t) {
         if (s.combatTarget == t) return;
-        if (s.combatTarget != null) ctx.loads.merge(s.combatTarget.getUUID(), -1, Integer::sum);
+        if (s.combatTarget != null) {
+            UUID oldId = s.combatTarget.getUUID();
+            ctx.loads.merge(oldId, -1, Integer::sum);
+            List<Vec3> oldClaims = ctx.claims.get(oldId);
+            if (oldClaims != null && !oldClaims.isEmpty()) {
+                Vec3 position = s.position();
+                int nearest = 0;
+                double nearestDistance = Double.MAX_VALUE;
+                for (int i = 0; i < oldClaims.size(); i++) {
+                    double distance = oldClaims.get(i).distanceToSqr(position);
+                    if (distance < nearestDistance) {
+                        nearestDistance = distance;
+                        nearest = i;
+                    }
+                }
+                // Remove this soldier's old reservation so a later helper can use the freed approach lane.
+                if (nearestDistance <= 4.0) oldClaims.remove(nearest);
+                if (oldClaims.isEmpty()) ctx.claims.remove(oldId);
+            }
+        }
         s.combatTarget = t;
         if (t != null) {
             ctx.loads.merge(t.getUUID(), 1, Integer::sum);
