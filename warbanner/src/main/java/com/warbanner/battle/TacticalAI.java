@@ -202,7 +202,7 @@ final class TacticalAI {
                         + (slotPos.z - ownFormation.centroid.z) * lz;
                 double enemyLane = (c.getX() - ownFormation.centroid.x) * lx
                         + (c.getZ() - ownFormation.centroid.z) * lz;
-                sc += Math.min(7.0, Math.abs(enemyLane - soldierLane) * 0.45);
+                sc += Math.min(3.0, Math.abs(enemyLane - soldierLane) * 0.22);
             }
             if (sc < bs) { bs = sc; best = c; }
         }
