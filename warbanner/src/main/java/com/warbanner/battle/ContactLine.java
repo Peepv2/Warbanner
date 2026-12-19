@@ -129,10 +129,11 @@ final class ContactLine {
             // enemy frontage. Real flank gaps remain open through the lateral checks below.
             if (s.routing) continue;
             double projection = s.getX() * nx + s.getZ() * nz;
-            // Only constrain the contact zone. A man who has genuinely worked around or
-            // through a broken section must not be pulled backwards by an infinite plane.
-            if (sideA ? (projection < plane - FRONT_BAND || projection > plane + CONTACT_DEPTH)
-                    : (projection > plane + FRONT_BAND || projection < plane - CONTACT_DEPTH)) continue;
+            // Keep the boundary active behind the enemy's covered frontage as well as at
+            // first contact. The old far-side depth cutoff let a man who slipped through a
+            // covered lane become unrestricted once he was ten blocks behind the line.
+            // Exposed flanks and genuine gaps remain open through the lateral checks below.
+            if (sideA ? projection < plane - FRONT_BAND : projection > plane + FRONT_BAND) continue;
             double lateral = -s.getX() * nz + s.getZ() * nx;
             if (lateral < minLateral - flankMargin || lateral > maxLateral + flankMargin) continue;
 
