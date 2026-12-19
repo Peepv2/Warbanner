@@ -9,7 +9,8 @@
   ],
   "client": [
     "FreshActionCombatPoseMixin",
-    "KccCombatInputMixin"
+    "KccCombatInputMixin",
+    "KccCombatAnimationMixin"
   ],
   "injectors": {
     "defaultRequire": 0
