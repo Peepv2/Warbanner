@@ -68,7 +68,8 @@ final class Rout {
             defendWhenPinned(s, threats);
         }
 
-        if (s.deserting && s.tickCount - s.routStart >= 200 && nearestThreatDistanceSqr(s, threats) > 24.0 * 24.0) {
+        if (s.deserting && s.tickCount - s.routStart >= 200
+                && nearestThreatDistanceSqr(level, s) > 24.0 * 24.0) {
             SquadManager.desert(s, sq);
             return;
         }
@@ -79,9 +80,13 @@ final class Rout {
         }
     }
 
-    private static double nearestThreatDistanceSqr(SoldierEntity s, List<SoldierEntity> threats) {
+    /** Check the fleeing man's actual surroundings; the squad-wide threat list is centered on its formation. */
+    private static double nearestThreatDistanceSqr(ServerLevel level, SoldierEntity s) {
         double nearest = Double.MAX_VALUE;
-        for (SoldierEntity foe : threats) if (foe.isAlive()) nearest = Math.min(nearest, s.distanceToSqr(foe));
+        AABB area = s.getBoundingBox().inflate(24.0);
+        for (SoldierEntity foe : level.getEntitiesOfClass(SoldierEntity.class, area,
+                e -> e != s && e.isAlive() && e.team != s.team && !e.routing))
+            nearest = Math.min(nearest, s.distanceToSqr(foe));
         return nearest;
     }
 
