@@ -1,6 +1,7 @@
 package com.warbanner.mixin;
 
 import com.warbanner.battle.CombatModeState;
+import com.kingdomcomecombat.combat.CombatDirection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,8 +19,8 @@ public abstract class KccCombatInputMixin {
             remap = false,
             require = 0
     )
-    private static void warbanner$requireCombatMode(CallbackInfo ci) {
-        Player player = Minecraft.getInstance().player;
+    private static void warbanner$requireCombatMode(Minecraft minecraft, CombatDirection direction, boolean chained, CallbackInfo ci) {
+        Player player = minecraft.player;
         if (player == null || !CombatModeState.isActive(player.getUUID())) ci.cancel();
     }
 }
