@@ -57,32 +57,45 @@ Get-ModrinthFile -Project "player-animation-library" -ExpectedFilePattern '^Play
 Get-ModrinthFile -Project "entity-model-features" -ExpectedFilePattern '^entity_model_features-3\.3\.16-1\.21-neoforge\.jar$' -Loader "neoforge" -Destination $mods
 Get-ModrinthFile -Project "entitytexturefeatures" -ExpectedFilePattern '^entity_texture_features-7\.2\.10-1\.21-neoforge\.jar$' -Loader "neoforge" -Destination $mods
 
-function Get-ModrinthPack([string]$Project, [string]$Destination) {
+function Get-ModrinthPack([string]$Project, [string]$Destination, [string]$ExpectedFilePattern) {
     $versions = @(Invoke-RestMethod -Uri "https://api.modrinth.com/v2/project/$Project/version")
-    $version = $versions | Where-Object {
-        ($_.game_versions -contains "1.21.1" -or $_.game_versions -contains "1.21.x") -and
-        $_.version_number -notmatch '(^|[.+-])26\.' -and
-        $_.files -and $_.files.Count -gt 0
-    } | Select-Object -First 1
+    $files = @(
+        foreach ($version in $versions) {
+            foreach ($candidate in $version.files) {
+                if ($candidate.url -and $candidate.filename -match $ExpectedFilePattern) {
+                    [pscustomobject]@{ File = $candidate }
+                }
+            }
+        }
+    )
 
-    if (-not $version) {
-        throw "No Minecraft 1.21.x resource-pack release found for '$Project'."
+    if ($files.Count -eq 0) {
+        throw "No resource-pack file matching '$ExpectedFilePattern' found for '$Project'."
     }
 
-    $file = $version.files | Where-Object { $_.primary -and $_.url -and $_.filename } | Select-Object -First 1
-    if (-not $file) {
-        $file = $version.files | Where-Object { $_.url -and $_.filename } | Select-Object -First 1
-    }
-    if (-not $file) {
-        throw "No downloadable resource-pack file found for '$Project'."
-    }
+    $file = ($files | Select-Object -First 1).File
+    # Remove previous versions of this pack so an incompatible zip cannot remain enabled.
+    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($file.filename)
+    $prefix = if ($Project -eq "fresh-animations") { "FreshAnimations_" } else { "FA+Player-" }
+    Get-ChildItem $Destination -Filter "$prefix*.zip" -File -ErrorAction SilentlyContinue | Remove-Item -Force
 
     $output = Join-Path $Destination $file.filename
     Invoke-WebRequest -Uri $file.url -OutFile $output
     Write-Host "Downloaded $($file.filename)"
 }
 
-Get-ModrinthPack -Project "fresh-animations" -Destination $packs
+Get-ModrinthPack -Project "fresh-animations" -Destination $packs -ExpectedFilePattern '^FreshAnimations_.*_1\.20\+\.zip
+Get-ModrinthPack -Project "fa-player-extension" -Destination $packs -ExpectedFilePattern '^FA\+Player-v1\.1\.zip
+
+Write-Host "Enable both packs in Options > Resource Packs. Put Player Extension above Fresh Animations."
+
+Get-ModrinthPack -Project "fa-player-extension" -Destination $packs
+
+Write-Host "Enable both packs in Options > Resource Packs. Put Player Extension above Fresh Animations."
+
+
+Write-Host "Enable both packs in Options > Resource Packs. Put Player Extension above Fresh Animations."
+
 Get-ModrinthPack -Project "fa-player-extension" -Destination $packs
 
 Write-Host "Enable both packs in Options > Resource Packs. Put Player Extension above Fresh Animations."
