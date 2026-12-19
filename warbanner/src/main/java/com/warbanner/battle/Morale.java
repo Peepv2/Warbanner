@@ -75,7 +75,7 @@ final class Morale {
 
     // ------------------------------------------------------------------ periodic update (every 2 s)
 
-    private static double nearestDist(SoldierEntity s, List<SoldierEntity> threats) {
+    private static double nearestThreatDistance(SoldierEntity s) {
         // The squad threat snapshot is centred on its formation. A router may be far from
         // that centre, so use his actual surroundings when deciding whether he is safe to rally.
         AABB area = s.getBoundingBox().inflate(SAFE_DIST);
