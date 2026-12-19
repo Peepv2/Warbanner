@@ -544,6 +544,10 @@ public class SquadManager {
         sq.moveOrderActive = false;
         sq.anchor = sq.centroid;
         sq.goal = retreat;
+        clearFormationRoute(sq);                 // regrouping starts a fresh route, never inherits an old attack/move path
+        sq.travelWidth = 0;
+        sq.travelWidthCandidate = 0;
+        sq.travelWidthCandidateTicks = 0;
         sq.goalYaw = (float) (Mth.atan2(-away.x, away.z) * Mth.RAD_TO_DEG);
         sq.pace = Pace.RUN;
         for (UUID id : sq.members) {
@@ -552,6 +556,7 @@ public class SquadManager {
                 s.assistTarget = null;
                 s.assistVia = null;
                 s.slot = null;
+                s.slotIndex = -1;
             }
         }
     }
