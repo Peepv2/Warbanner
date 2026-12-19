@@ -63,6 +63,7 @@ final class Rout {
 
         if (escaping) {
             s.combatTarget = null;
+            s.slot = null; // leave the normal soldier combat/movement loop while fleeing
             if (s.getTarget() != null) s.setTarget(null);
         } else {
             defendWhenPinned(level, s);
