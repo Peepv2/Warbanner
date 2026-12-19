@@ -6,6 +6,8 @@ import com.warbanner.entity.SoldierEntity;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.model.geom.ModelLayerLocation;
+import net.minecraft.client.model.geom.builders.CubeDeformation;
+import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
@@ -41,9 +43,14 @@ public class SoldierRenderer extends HumanoidMobRenderer<SoldierEntity, Humanoid
     @EventBusSubscriber(modid = WarBanner.MODID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
     public static class Registration {
         @SubscribeEvent
+        public static void onRegisterLayerDefinitions(EntityRenderersEvent.RegisterLayerDefinitions e) {
+            e.registerLayerDefinition(SOLDIER, () -> LayerDefinition.create(
+                    HumanoidModel.createMesh(CubeDeformation.NONE, 0.0F), 64, 64));
+        }
+
+        @SubscribeEvent
         public static void onRegister(EntityRenderersEvent.RegisterRenderers e) {
             e.registerEntityRenderer(WarBanner.SOLDIER.get(), SoldierRenderer::new);
         }
-
     }
 }
