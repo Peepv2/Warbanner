@@ -65,10 +65,10 @@ final class Rout {
             s.combatTarget = null;
             if (s.getTarget() != null) s.setTarget(null);
         } else {
-            defendWhenPinned(s, threats);
+            defendWhenPinned(level, s);
         }
 
-        if (s.deserting && s.tickCount - s.routStart >= 200
+        if (s.deserting && s.tickCount - s.routStart >= 200 && s.tickCount % 20 == 0
                 && nearestThreatDistanceSqr(level, s) > 24.0 * 24.0) {
             SquadManager.desert(s, sq);
             return;
@@ -185,12 +185,14 @@ final class Rout {
     }
 
     /** A routed man fights back only when terrain and enemy pressure leave him no clear escape lane. */
-    private static void defendWhenPinned(SoldierEntity s, List<SoldierEntity> threats) {
+    private static void defendWhenPinned(ServerLevel level, SoldierEntity s) {
         double reach = Math.max(s.unit.reach, SoldierEntity.KCC_ATTACK_DISTANCE) + 0.6;
         double bestDistance = reach * reach;
         SoldierEntity nearest = null;
-        for (SoldierEntity foe : threats) {
-            if (!foe.isAlive()) continue;
+        // A router can be far outside his squad's threat snapshot. Search locally so he
+        // can still defend himself against the enemy physically pinning him in place.
+        for (SoldierEntity foe : level.getEntitiesOfClass(SoldierEntity.class, s.getBoundingBox().inflate(reach),
+                e -> e != s && e.isAlive() && e.team != s.team && !e.routing)) {
             double distance = s.distanceToSqr(foe);
             if (distance < bestDistance) {
                 bestDistance = distance;
