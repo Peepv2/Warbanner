@@ -19,6 +19,9 @@ public final class KccMixinPlugin implements IMixinConfigPlugin {
             return ModList.get().isLoaded("kingdom_come_combat");
         if (mixinClassName.endsWith("FreshActionCombatPoseMixin"))
             return ModList.get().isLoaded("kingdom_come_combat") && ModList.get().isLoaded("freshaction");
+        if (mixinClassName.endsWith("FreshActionFirstPersonContextMixin")
+                || mixinClassName.endsWith("FreshActionIdleWalkMixin"))
+            return ModList.get().isLoaded("freshaction");
         return false;
     }
     @Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
