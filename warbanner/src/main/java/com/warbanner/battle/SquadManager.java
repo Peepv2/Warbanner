@@ -578,10 +578,13 @@ public class SquadManager {
      */
     private static void advanceToGoal(ServerLevel level, Squad sq, List<SoldierEntity> mine, Pace pace) {
         if (sq.goal == null) return;
-        double dx = sq.goal.x - sq.anchor.x, dz = sq.goal.z - sq.anchor.z, d = Math.sqrt(dx * dx + dz * dz);
+        double goalDx = sq.goal.x - sq.anchor.x, goalDz = sq.goal.z - sq.anchor.z;
+        double goalDistance = Math.sqrt(goalDx * goalDx + goalDz * goalDz);
         boolean wantsYaw = !Float.isNaN(sq.goalYaw);
-        if (d < 0.35) {                                // arrived: take the ordered facing, the men walk to their new places
+        if (goalDistance < 0.35) {                     // arrived: take the ordered facing, the men walk to their new places
             sq.anchor = groundAt(level, sq.goal);
+            sq.formationPath = null;
+            sq.formationPathTarget = null;
             if (wantsYaw && Math.abs(Mth.wrapDegrees(sq.goalYaw - sq.yaw)) > 2f) {
                 sq.yaw = sq.goalYaw;
                 for (SoldierEntity s : mine) s.slotIndex = -1;        // re-deal the slots to the nearest men
@@ -601,8 +604,58 @@ public class SquadManager {
                 && s.distanceToSqr(s.slot) > tetherDist(pace) * tetherDist(pace)).count();
         if (lagging > mine.size() * tetherFrac(pace)) return;   // let the ranks close up (a charge barely waits)
 
+        Vec3 waypoint = formationWaypoint(level, sq, mine);
+        if (waypoint == null) return;                           // no safe route yet; retry without driving into the obstacle
+        double dx = waypoint.x - sq.anchor.x, dz = waypoint.z - sq.anchor.z;
+        double d = Math.sqrt(dx * dx + dz * dz);
+        if (d < 0.35) return;
         double step = Math.min(d, pace.anchorStep * UPDATE_TICKS);
         sq.anchor = groundAt(level, sq.anchor.add(dx / d * step, 0, dz / d * step));
+    }
+
+    /** Finds and follows a vanilla ground-navigation path for the formation anchor. */
+    private static Vec3 formationWaypoint(ServerLevel level, Squad sq, List<SoldierEntity> mine) {
+        int now = level.getServer().getTickCount();
+        BlockPos target = BlockPos.containing(sq.goal);
+        boolean targetChanged = sq.formationPathTarget == null || !sq.formationPathTarget.equals(target);
+        if (targetChanged) {
+            sq.formationPath = null;
+            sq.formationPathTarget = target;
+            sq.formationPathNode = 0;
+            sq.formationPathRefreshAt = now;
+        }
+
+        if (sq.formationPath == null || now >= sq.formationPathRefreshAt) {
+            SoldierEntity pathfinder = nearestTo(mine, sq.anchor);
+            if (pathfinder == null) return null;
+            Path path = pathfinder.getNavigation().createPath(sq.goal.x, sq.goal.y, sq.goal.z, 1);
+            if (path == null || path.getNodeCount() == 0) {
+                sq.formationPath = null;
+                sq.formationPathRefreshAt = now + 10;
+                return null;
+            }
+            sq.formationPath = path;
+            sq.formationPathNode = 0;
+            sq.formationPathRefreshAt = now + 100;
+        }
+
+        Path path = sq.formationPath;
+        while (sq.formationPathNode < path.getNodeCount()) {
+            BlockPos node = path.getNodePos(sq.formationPathNode);
+            Vec3 point = new Vec3(node.getX() + 0.5, node.getY(), node.getZ() + 0.5);
+            if (sq.anchor.subtract(point).horizontalDistanceSqr() > 0.64
+                    || Math.abs(sq.anchor.y - point.y) > 1.0) {
+                return groundAt(level, point);
+            }
+            sq.formationPathNode++;
+        }
+
+        if (path.canReach()) return groundAt(level, sq.goal);
+        // The navigator found only a partial route. Once the formation reaches its end,
+        // calculate again from the new position instead of pushing the anchor through terrain.
+        sq.formationPath = null;
+        sq.formationPathRefreshAt = now + 10;
+        return null;
     }
 
     /** Creeps the front rank forward until it reaches the enemy, keeping the shape. */
