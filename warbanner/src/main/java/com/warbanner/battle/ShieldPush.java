@@ -44,7 +44,7 @@ final class ShieldPush {
         s.startShove(ANIM_TICKS);
         SoldierStamina.drain(s, COST);
 
-        double strength = foe.isBlocking() ? 0.35 : 0.7;                           // a braced shield absorbs some of it
+        double strength = foe.isBlocking() ? 0.45 : 0.85;                           // a braced shield absorbs some of it
         foe.setDeltaMovement(foe.getDeltaMovement().add(dx / d * strength, 0.12, dz / d * strength));
         foe.hurtMarked = true;
         SoldierStamina.drain(foe, FOE_DRAIN);
@@ -54,21 +54,48 @@ final class ShieldPush {
         return true;
     }
 
-    /** Runs each squad update: counts shield-bearers for the HUD and pushes where it makes sense. */
+    /**
+     * Runs each squad update. Only men who actually carry a shield ever push, and there is no order for it: a shield-bearer
+     * who is in contact decides for himself, more readily when the enemy is attacking him, guarding behind a shield, tired,
+     * or when he has just charged into him.
+     */
     static void update(Squad sq, List<SoldierEntity> mine, ServerLevel level) {
-        boolean ordered = level.getGameTime() < sq.shoveUntil;
         int shields = 0, ready = 0;
         for (SoldierEntity s : mine) {
             if (!canShove(s)) continue;
             shields++;
-            boolean rdy = s.tickCount >= s.pushReadyAt;
-            if (rdy) ready++;
-            if (!rdy || !(s.combatTarget instanceof SoldierEntity foe)) continue;
-            boolean wants = ordered
-                    || ((s.underAttack || foe.isBlocking() || foe.staminaFrac < 0.45f) && s.getRandom().nextFloat() < 0.10f);
-            if (wants && tryPush(s, foe)) ready--;
+            if (s.tickCount < s.pushReadyAt) continue;
+            ready++;
+            SoldierEntity foe = pushTarget(s);
+            if (foe != null && wants(s, foe) && tryPush(s, foe)) ready--;
         }
         sq.shieldCount = shields;
         sq.shoveReady = Math.max(0, ready);
+    }
+
+    /** The man he is fighting if he is within shield range, otherwise the nearest enemy right in front of him. */
+    private static SoldierEntity pushTarget(SoldierEntity s) {
+        if (s.combatTarget instanceof SoldierEntity f && f.isAlive() && f.team != s.team
+                && s.distanceToSqr(f) <= RANGE * RANGE) return f;
+        SoldierEntity best = null;
+        double bd = RANGE * RANGE;
+        for (SoldierEntity e : s.level().getEntitiesOfClass(SoldierEntity.class, s.getBoundingBox().inflate(RANGE),
+                e -> e.isAlive() && e.team != s.team && !e.routing)) {
+            double d = s.distanceToSqr(e);
+            if (d < bd) { bd = d; best = e; }
+        }
+        return best;
+    }
+
+    /** Chance per squad update (about four a second) that a ready shield-bearer in contact shoves his man. */
+    private static boolean wants(SoldierEntity s, SoldierEntity foe) {
+        double chance = 0.06;
+        if (foe.combatTarget == s) chance += 0.10;                        // he is the one being attacked
+        if (foe.isBlocking() || foe.unit.shielded) chance += 0.08;        // open a guard
+        if (foe.staminaFrac < 0.45f) chance += 0.10;                      // press a tired man
+        if (s.underAttack) chance += 0.06;
+        if (s.pace == Pace.CHARGE) chance += 0.10;                        // shield first on contact
+        if (s.staminaFrac < 0.35f) chance *= 0.3;                         // too tired to heave
+        return s.getRandom().nextFloat() < Math.min(0.45, chance);
     }
 }

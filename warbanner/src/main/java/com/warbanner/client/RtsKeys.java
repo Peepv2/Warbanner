@@ -23,7 +23,6 @@ public class RtsKeys {
     public static final KeyMapping WALK = key("pace_walk", GLFW.GLFW_KEY_B);
     public static final KeyMapping RUN = key("pace_run", GLFW.GLFW_KEY_N);
     public static final KeyMapping CHARGE = key("pace_charge", GLFW.GLFW_KEY_T);
-    public static final KeyMapping SHOVE = key("shove", GLFW.GLFW_KEY_J);
     public static final KeyMapping MINIMAP = key("minimap", GLFW.GLFW_KEY_M);
     public static final KeyMapping ROTATE_LEFT = key("rotate_left", GLFW.GLFW_KEY_Z);
     public static final KeyMapping ROTATE_RIGHT = key("rotate_right", GLFW.GLFW_KEY_X);
@@ -36,7 +35,7 @@ public class RtsKeys {
 
     public static final List<KeyMapping> ALL;
     static {
-        List<KeyMapping> l = new ArrayList<>(List.of(TOGGLE, LINE, COLUMN, WEDGE, NARROW, WIDEN, HALT, HOLD, WALK, RUN, CHARGE, SHOVE, MINIMAP,
+        List<KeyMapping> l = new ArrayList<>(List.of(TOGGLE, LINE, COLUMN, WEDGE, NARROW, WIDEN, HALT, HOLD, WALK, RUN, CHARGE, MINIMAP,
                 ROTATE_LEFT, ROTATE_RIGHT));
         l.addAll(SELECT);
         ALL = List.copyOf(l);

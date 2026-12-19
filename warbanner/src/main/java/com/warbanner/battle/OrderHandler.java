@@ -21,7 +21,10 @@ public class OrderHandler {
     /** A changed formation shape gives every soldier a new nearest slot; keep indices only while geometry is unchanged. */
     private static void invalidateSlotAssignments(ServerPlayer player, Squad squad) {
         for (UUID id : squad.members) {
-            if (player.serverLevel().getEntity(id) instanceof SoldierEntity soldier) soldier.slotIndex = -1;
+            if (player.serverLevel().getEntity(id) instanceof SoldierEntity soldier) {
+                soldier.slotIndex = -1;
+                soldier.moveDelay = soldier.getRandom().nextInt(9);    // reaction time: up to ~0.4 s, different for every man
+            }
         }
     }
 
@@ -123,10 +126,6 @@ public class OrderHandler {
                 clearMarchState(p, s);
                 s.anchor = s.centroid != null ? s.centroid : s.anchor; s.settled = false;
             }
-            return;
-        }
-        if (o.kind() == 7) {                       // shield push: every ready shield-bearer shoves his foe
-            for (Squad s : squads) s.shoveUntil = p.level().getGameTime() + ShieldPush.ORDER_WINDOW;
             return;
         }
         if (o.kind() == 6) {                       // movement order: walk / run / charge (formation field = ordinal)
