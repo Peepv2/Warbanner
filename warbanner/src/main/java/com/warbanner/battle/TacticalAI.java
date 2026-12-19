@@ -263,7 +263,8 @@ final class TacticalAI {
                     allowDirectDefense ? 8.0 : 0.0);
             boolean localThreat = s.distanceToSqr(c) <= sq(localRadius);
             // Recovery restriction must take precedence over the local-threat extension.
-            double allowed = recovering ? limit : localThreat ? Math.max(limit, localRadius) : limit;
+            boolean urgentAttacker = c == s.recentAttacker && s.tickCount - s.lastAttackedTick <= 30;
+            double allowed = recovering && !urgentAttacker ? limit : localThreat ? Math.max(limit, localRadius) : limit;
             if (d > allowed) continue;
             double sc = score(s, c, d, ctx, ratio);
             // A landed hit is stronger evidence than the soldier's old target preference.
@@ -413,9 +414,23 @@ final class TacticalAI {
             }
             s.slotIndex = -1; // assisting men never own a formation slot
             SoldierEntity foe = (SoldierEntity) s.assistTarget;
+            SoldierEntity hitBy = s.recentAttacker;
+            if (hitBy != null && hitBy != foe && hitBy.isAlive() && hitBy.team != s.team
+                    && s.tickCount - s.lastAttackedTick <= 30
+                    && s.distanceToSqr(hitBy) <= sq(Math.max(8.0, s.unit.reach + 5.0))
+                    && !blocked(s, hitBy) && !behindIntactFormation(s, hitBy)) {
+                foe = hitBy;
+                s.assistTarget = foe;
+                s.assistAngle = pickAngle(s, foe, ctx, true);
+                Vec3 pick = ringAt(foe, s.assistAngle, ringRadius(s));
+                s.assistBearing = Math.atan2(pick.z - foe.getZ(), pick.x - foe.getX());
+                s.assistVia = null;
+                s.assistViaUntil = s.tickCount + 200;
+            }
             if (s.assistVia != null && (s.tickCount > s.assistViaUntil || s.distanceToSqr(s.assistVia) < 6.25))
                 s.assistVia = null;                                  // reached the end of the line (or gave up)
             Vec3 p = s.assistVia != null ? s.assistVia : ground.apply(ringWorld(foe, s.assistBearing, ringRadius(s)));
+            retarget(ctx, s, foe, p);
             s.slot = p;
             s.slotYaw = (float) (Mth.atan2(-(foe.getX() - p.x), foe.getZ() - p.z) * Mth.RAD_TO_DEG);
             retarget(ctx, s, foe);
