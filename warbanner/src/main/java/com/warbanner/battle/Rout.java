@@ -92,7 +92,21 @@ final class Rout {
 
     private static Vec3 awayDirection(SoldierEntity s, List<SoldierEntity> threats, Squad sq) {
         double ax = 0, az = 0;
+        // The squad threat list is centred on the formation, so a routed man who has
+        // already been chased away from it can have a pursuer missing from that snapshot.
+        // Include actual nearby enemies around this soldier when choosing his escape heading.
+        List<SoldierEntity> nearby = s.level().getEntitiesOfClass(SoldierEntity.class,
+                s.getBoundingBox().inflate(40.0),
+                e -> e != s && e.isAlive() && e.team != s.team && !e.routing);
+        Set<java.util.UUID> counted = new HashSet<>();
+        for (SoldierEntity e : nearby) {
+            double dx = s.getX() - e.getX(), dz = s.getZ() - e.getZ(), d2 = dx * dx + dz * dz;
+            if (d2 > 1600.0 || d2 < 1e-4 || !counted.add(e.getUUID())) continue;
+            ax += dx / d2;
+            az += dz / d2;
+        }
         for (SoldierEntity e : threats) {
+            if (!e.isAlive() || e.routing || e.team == s.team || !counted.add(e.getUUID())) continue;
             double dx = s.getX() - e.getX(), dz = s.getZ() - e.getZ(), d2 = dx * dx + dz * dz;
             if (d2 > 1600.0 || d2 < 1e-4) continue;
             ax += dx / d2;
