@@ -556,7 +556,8 @@ public class SquadManager {
             // A regrouping formation keeps withdrawing, but men still defend themselves against nearby pursuers.
             // Do not let the whole squad turn around and re-engage at range.
             List<SoldierEntity> immediateThreats = sq.regrouping
-                    ? threats.stream().filter(c -> c.distanceToSqr(s) <= (s.unit.reach + 1.5) * (s.unit.reach + 1.5)).toList()
+                    ? threats.stream().filter(c -> c.distanceToSqr(s) <= (s.unit.reach + 1.5) * (s.unit.reach + 1.5)
+                            || TacticalAI.defendingAlly(s, c)).toList()
                     : sq.moveOrderActive
                         ? threats.stream().filter(c -> c.distanceToSqr(s) <= 64.0).toList()
                         : threats;

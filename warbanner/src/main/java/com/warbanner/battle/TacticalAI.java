@@ -91,7 +91,7 @@ final class TacticalAI {
     }
 
     /** A nearby soldier may prioritize an enemy actively attacking a nearby ally. */
-    private static boolean defendingAlly(SoldierEntity s, SoldierEntity foe) {
+    static boolean defendingAlly(SoldierEntity s, SoldierEntity foe) {
         if (!(foe.combatTarget instanceof SoldierEntity victim) || victim.team != s.team || victim == s) return false;
         // Do not pull a holder out of formation for a stale or distant target assignment.
         return foe.distanceToSqr(victim) <= sq(foe.unit.reach + 2.5)
