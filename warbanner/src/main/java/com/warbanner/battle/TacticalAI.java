@@ -469,7 +469,8 @@ final class TacticalAI {
         List<SoldierEntity> free = new ArrayList<>();
         for (SoldierEntity s : mine) {
             if (s.assistTarget == null) continue;
-            boolean ok = s.assistTarget instanceof SoldierEntity foe && foe.isAlive() && foe.team != s.team
+            boolean ok = s.assistTarget instanceof SoldierEntity foe && foe.isAlive()
+                    && foe.level() == s.level() && foe.team != s.team
                     && (sq.attackTarget == 0 || foe.squadId == sq.attackTarget || defendingAlly(s, foe, ctx))
                     && (!sq.hold || defendingAlly(s, foe, ctx)) && !sq.routed && s.staminaFrac >= ASSIST_DROP_STAMINA
                     && s.phase() != CombatState.STAGGERED
