@@ -615,7 +615,10 @@ public class SquadManager {
 
         Vec3 waypoint = formationWaypoint(level, sq, mine);
         if (waypoint == null) return;                           // no safe route yet; retry without driving into the obstacle
-        if (sq.formation != Formation.WEDGE) updateTravelWidth(level, sq, mine, waypoint);
+        // Terrain frontage checks are more expensive than anchor steering; 2 Hz is enough to react
+        // to a corridor while avoiding repeated collision scans on every squad update.
+        if (sq.formation != Formation.WEDGE && level.getServer().getTickCount() % 10 == 0)
+            updateTravelWidth(level, sq, mine, waypoint);
         double dx = waypoint.x - sq.anchor.x, dz = waypoint.z - sq.anchor.z;
         double d = Math.sqrt(dx * dx + dz * dz);
         if (d < 0.35) return;
@@ -689,7 +692,9 @@ public class SquadManager {
             return false;
         AABB box = reference.getBoundingBox().move(
                 point.x - reference.getX(), point.y - reference.getY(), point.z - reference.getZ());
-        return level.noCollision(reference, box);
+        // Check terrain only. Other soldiers occupying the planned slots must not make the
+        // formation think the passage itself is too narrow.
+        return level.noBlockCollision(reference, box);
     }
 
     private static void setTravelWidth(Squad sq, List<SoldierEntity> mine, int width) {
