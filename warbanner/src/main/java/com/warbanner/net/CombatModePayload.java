@@ -10,7 +10,7 @@ public record CombatModePayload(boolean enabled) implements CustomPacketPayload 
     public static final Type<CombatModePayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(WarBanner.MODID, "combat_mode"));
     public static final StreamCodec<FriendlyByteBuf, CombatModePayload> CODEC =
-            StreamCodec.of(CombatModePayload::write, CombatModePayload::read);
+            StreamCodec.of((buffer, payload) -> payload.write(buffer), CombatModePayload::read);
 
     @Override
     public Type<? extends CustomPacketPayload> type() { return TYPE; }
