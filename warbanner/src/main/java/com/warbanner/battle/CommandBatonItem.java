@@ -56,6 +56,10 @@ public class CommandBatonItem extends Item {
         Squad sq = SquadManager.selected(p.getUUID());
         if (sq == null) { p.displayClientMessage(Component.literal("No squad selected"), true); return InteractionResult.FAIL; }
         if (!canCommand(p, sq)) { deny(p); return InteractionResult.FAIL; }
+        if (sq.dimension != p.level().dimension()) {
+            p.displayClientMessage(Component.literal("That squad is in another dimension"), true);
+            return InteractionResult.FAIL;
+        }
         Vec3 target = Vec3.atBottomCenterOf(ctx.getClickedPos().above());
         double dx = target.x - sq.anchor.x, dz = target.z - sq.anchor.z;
         if (dx * dx + dz * dz > 1.0) sq.yaw = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
@@ -95,6 +99,10 @@ public class CommandBatonItem extends Item {
             Squad sq = SquadManager.selected(player.getUUID());
             if (sq != null) {
                 if (!canCommand(player, sq)) { deny(player); return InteractionResultHolder.success(stack); }
+                if (sq.dimension != level.dimension()) {
+                    player.displayClientMessage(Component.literal("That squad is in another dimension"), true);
+                    return InteractionResultHolder.success(stack);
+                }
                 sq.formation = sq.formation.next();
                 sq.width = 0;
                 SquadManager.clearFormationRoute(sq);
