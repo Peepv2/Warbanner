@@ -79,6 +79,7 @@ public class SoldierEntity extends PathfinderMob {
     public boolean limitOn;                // contact-line movement boundary
     public double limDirX, limDirZ, limDist;
     public boolean routing;                // broken: running away, takes no orders and does not fight
+    public boolean deserting;              // a router who will leave the army instead of rallying
     public int routStart;                  // tickCount when he broke
     public int rallyLockUntil;             // cannot be routed again before this tickCount (unless morale collapses)
     public int recoverUntil;               // after rallying he only fights what is on him until this tickCount
