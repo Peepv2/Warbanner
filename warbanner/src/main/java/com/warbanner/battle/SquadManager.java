@@ -221,6 +221,17 @@ public class SquadManager {
         return (float) Mth.clamp(Math.toDegrees(0.9 * perUpdate / half), 2.0, 12.0);
     }
 
+    /** Clears cached marching state whenever a goal is cancelled or completed. */
+    private static void clearFormationRoute(Squad sq) {
+        sq.formationPath = null;
+        sq.formationPathTarget = null;
+        sq.formationPathNode = 0;
+        sq.formationPathRefreshAt = 0;
+        sq.formationProgressPosition = null;
+        sq.formationProgressTick = 0;
+        sq.formationProgressNode = -1;
+    }
+
     @SubscribeEvent
     public static void onTick(ServerTickEvent.Post e) {
         MinecraftServer server = e.getServer();
@@ -278,7 +289,7 @@ public class SquadManager {
             if (mine == null || level == null) continue;
 
             if (sq.attackTarget != 0 && !SQUADS.containsKey(sq.attackTarget)) {   // target destroyed: regroup here
-                sq.attackTarget = 0; sq.settled = false; sq.goal = null;
+                sq.attackTarget = 0; sq.settled = false; sq.goal = null; clearFormationRoute(sq);
                 if (!sq.engaged) sq.anchor = sq.centroid;      // an engaged line reforms where it stands
             }
             if (!sq.regrouping && !sq.moveOrderActive && sq.attackTarget == 0 && sq.settled && sq.goal == null && !sq.hold) {   // idle squads defend themselves
@@ -296,6 +307,7 @@ public class SquadManager {
                 sq.engaged = false;
                 sq.engagedTarget = 0;
                 sq.goal = null;
+                clearFormationRoute(sq);
                 sq.goalYaw = Float.NaN;
                 tsq = null;
             }
@@ -376,6 +388,7 @@ public class SquadManager {
             double engageLimit = MARCH_RADIUS + (continuingEngagement ? 6.0 : 0.0);
             if (hasTarget && dist <= engageLimit) {
                 sq.goal = null;
+                clearFormationRoute(sq);
                 advanceLine(level, sq, mine, tsq, targetEnemies, enemyFocus, eff);   // ENGAGE: close on the densest enemy pocket
             } else {
                 sq.engaged = false;
@@ -592,8 +605,7 @@ public class SquadManager {
             setTravelWidth(sq, mine, 0);
             sq.travelWidthCandidate = 0;
             sq.travelWidthCandidateTicks = 0;
-            sq.formationPath = null;
-            sq.formationPathTarget = null;
+            clearFormationRoute(sq);
             if (wantsYaw && Math.abs(Mth.wrapDegrees(sq.goalYaw - sq.yaw)) > 2f) {
                 sq.yaw = sq.goalYaw;
                 for (SoldierEntity s : mine) s.slotIndex = -1;        // re-deal the slots to the nearest men
