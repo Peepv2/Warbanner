@@ -90,10 +90,12 @@ final class TacticalAI {
         return s.avoidTarget != null && s.tickCount < s.avoidUntil && s.avoidTarget.equals(c.getUUID());
     }
 
-    /** A nearby soldier may prioritize an enemy actively attacking a nearby ally. */
-    static boolean defendingAlly(SoldierEntity s, SoldierEntity foe) {
+    /** A nearby soldier may prioritize an enemy actively attacking a nearby ally who is locally outnumbered. */
+    static boolean defendingAlly(SoldierEntity s, SoldierEntity foe, Context ctx) {
         if (!(foe.combatTarget instanceof SoldierEntity victim) || victim.team != s.team || victim == s) return false;
-        // Do not pull a holder out of formation for a stale or distant target assignment.
+        // A single attacker is the ally's own engagement; do not strip another soldier from his opponent.
+        // Two or more nearby attackers make this a genuine support situation.
+        if (ctx.pressure.getOrDefault(victim.getUUID(), 0) < 2) return false;
         return foe.distanceToSqr(victim) <= sq(foe.unit.reach + 2.5)
                 && s.distanceToSqr(victim) <= 36.0
                 && s.distanceToSqr(foe) <= 64.0;
@@ -112,7 +114,7 @@ final class TacticalAI {
                 - (occ ? 1.6 : 0.0)
                 - (attackingPressured(c, ctx) ? 2.2 : 0.0)
                 - (c.combatTarget == s ? 1.5 : 0.0)            // hit back at whoever is hitting me
-                - (defendingAlly(s, c) ? 3.0 : 0.0)              // intercept a foe attacking a nearby ally
+                - (defendingAlly(s, c, ctx) ? 3.0 : 0.0)              // intercept a foe attacking a nearby ally
                 - (mine ? 2.0 : 0.0);            // retain a valid target unless another foe is clearly better
     }
 
@@ -154,7 +156,7 @@ final class TacticalAI {
         double bs = Double.MAX_VALUE;
         for (SoldierEntity c : threats) {
             if (!c.isAlive() || blocked(s, c)) continue;
-            boolean intercept = defendingAlly(s, c);
+            boolean intercept = defendingAlly(s, c, ctx);
             double d = Math.sqrt(Math.min(c.distanceToSqr(slotPos), c.distanceToSqr(s)));
             double localRadius = Math.max(s.unit.reach + 2.5, Formation.SPACING * 4.0);
             boolean localThreat = s.distanceToSqr(c) <= sq(localRadius);
@@ -239,7 +241,7 @@ final class TacticalAI {
         for (SoldierEntity s : mine) {
             if (s.assistTarget == null) continue;
             boolean ok = s.assistTarget instanceof SoldierEntity foe && foe.isAlive() && foe.team != s.team
-                    && (!sq.hold || defendingAlly(s, foe)) && !sq.routed && s.staminaFrac >= ASSIST_DROP_STAMINA
+                    && (!sq.hold || defendingAlly(s, foe, ctx)) && !sq.routed && s.staminaFrac >= ASSIST_DROP_STAMINA
                     && s.phase() != CombatState.STAGGERED
                     && s.distanceToSqr(foe) <= sq(pace.assistRadius * 2.0 + 6.0)
                     && !blocked(s, foe);
@@ -292,7 +294,7 @@ final class TacticalAI {
             SoldierEntity best = null;
             double bs = Double.MAX_VALUE;
             for (SoldierEntity c : threats) {
-                if (!c.isAlive() || blocked(s, c) || (sq.hold && !defendingAlly(s, c))) continue;
+                if (!c.isAlive() || blocked(s, c) || (sq.hold && !defendingAlly(s, c, ctx))) continue;
                 double d = Math.sqrt(s.distanceToSqr(c));
                 if (d > reachR) continue;
                 double sc = score(s, c, d, ctx, ratio);
