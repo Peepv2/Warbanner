@@ -3,6 +3,9 @@ $mods = Join-Path $PSScriptRoot "run\mods"
 $packs = Join-Path $PSScriptRoot "run\resourcepacks"
 New-Item -ItemType Directory -Force $mods, $packs | Out-Null
 
+# Fresh Action is a separate mod, not the Fresh Animations resource pack; remove any old local copy.
+Get-ChildItem $mods -Filter "*freshaction*.jar" -File -ErrorAction SilentlyContinue | Remove-Item -Force
+
 foreach ($slug in "forgified-fabric-api", "cloth-config", "player-animation-library", "entity-model-features", "entitytexturefeatures") {
     $url = "https://api.modrinth.com/v2/project/$slug/version?loaders=%5B%22neoforge%22%5D&game_versions=%5B%221.21.1%22%5D"
     $version = @(Invoke-RestMethod $url)[0]
