@@ -633,7 +633,9 @@ public class SquadManager {
                 s.assistVia = null;
             }
             boolean peelForSupport = TacticalAI.shouldPeelForSupport(s, threats, ctx);
-            TacticalAI.retarget(ctx, s, best);
+            // Do not drop a soldier's current opponent just because a rescue candidate exists.
+            // The assist system will replace the target only if it can actually assign the rescue.
+            if (!peelForSupport) TacticalAI.retarget(ctx, s, best);
             if (best == null || peelForSupport) idle.add(s);
             if (peelForSupport) supportOnly.add(s.getUUID());
             s.reposition = sq.moveOrderActive || (sq.goal == null && !sq.engaged && !sq.regrouping);
