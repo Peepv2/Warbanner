@@ -59,7 +59,31 @@ public class CommandBatonItem extends Item {
         Vec3 target = Vec3.atBottomCenterOf(ctx.getClickedPos().above());
         double dx = target.x - sq.anchor.x, dz = target.z - sq.anchor.z;
         if (dx * dx + dz * dz > 1.0) sq.yaw = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
+
+        // A baton move is a fresh positional order. Do not let an older attack, regroup, or
+        // path goal pull the squad away again on the next manager update.
+        if (sq.regrouping) sq.pace = sq.regroupPace;
+        sq.regrouping = false;
+        sq.attackTarget = 0;
+        sq.hold = false;
+        sq.goal = null;
+        sq.goalYaw = Float.NaN;
+        sq.moveOrderActive = true;
+        sq.engaged = false;
+        sq.engagedTarget = 0;
+        sq.yielding = false;
         sq.anchor = target;
+        sq.settled = false;
+        SquadManager.clearFormationRoute(sq);
+        sq.travelWidth = 0;
+        sq.travelWidthCandidate = 0;
+        sq.travelWidthCandidateTicks = 0;
+        if (p instanceof ServerPlayer serverPlayer) {
+            for (UUID id : sq.members) {
+                if (serverPlayer.serverLevel().getEntity(id) instanceof SoldierEntity soldier)
+                    soldier.slotIndex = -1;
+            }
+        }
         p.displayClientMessage(Component.literal("Squad #" + sq.id + " moving"), true);
         return InteractionResult.SUCCESS;
     }
