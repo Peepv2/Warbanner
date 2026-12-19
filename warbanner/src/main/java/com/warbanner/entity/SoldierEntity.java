@@ -185,35 +185,34 @@ public class SoldierEntity extends PathfinderMob {
 
     /** Finds the nearest supported, collision-free spot when terrain or knockback leaves a man inside blocks. */
     private void unstick() {
-        int baseY = Mth.floor(getY());
         double bestScore = Double.MAX_VALUE;
         Vec3 best = null;
-        // Only make a tiny correction for a genuine block intersection. The old wide search
-        // could snap a soldier several blocks sideways or vertically, which looked like teleporting.
-        for (int radius = 0; radius <= 1; radius++) {
-            for (int dx = -radius; dx <= radius; dx++) {
-                for (int dz = -radius; dz <= radius; dz++) {
-                    if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
+        // Only make a small correction for a genuine block intersection. Use sub-block offsets
+        // so recovery cannot visibly snap a soldier a full block sideways or vertically.
+        double[] offsets = {0.0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75};
+        double[] vertical = {0.0, 0.25, -0.25, 0.5, -0.5};
+        for (double dx : offsets) {
+            for (double dz : offsets) {
+                for (double dy : vertical) {
+                    if (dx * dx + dy * dy + dz * dz > 0.5625) continue;
                     double x = getX() + dx;
+                    double y = getY() + dy;
                     double z = getZ() + dz;
-                    for (int y = baseY + 1; y >= baseY - 1; y--) {
-                        BlockPos feet = BlockPos.containing(x, y, z);
-                        BlockPos below = feet.below();
-                        if (!level().getFluidState(feet).isEmpty()
-                                || !level().getBlockState(below).isFaceSturdy(level(), below, net.minecraft.core.Direction.UP))
-                            continue;
-                        double moveY = y - getY();
-                        if (!level().noCollision(this, getBoundingBox().move(dx, moveY, dz))) continue;
-                        double score = dx * dx + dz * dz + Math.abs(moveY) * 1.5;
-                        if (score < bestScore) {
-                            bestScore = score;
-                            best = new Vec3(x, y, z);
-                        }
+                    BlockPos feet = BlockPos.containing(x, y, z);
+                    BlockPos below = feet.below();
+                    if (!level().getFluidState(feet).isEmpty()
+                            || !level().getBlockState(below).isFaceSturdy(level(), below, net.minecraft.core.Direction.UP))
+                        continue;
+                    if (!level().noCollision(this, getBoundingBox().move(dx, dy, dz))) continue;
+                    double score = dx * dx + dz * dz + Math.abs(dy) * 1.5;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = new Vec3(x, y, z);
                     }
                 }
             }
         }
-        if (best != null && best.distanceToSqr(position()) <= 3.0) setPos(best.x, best.y, best.z);
+        if (best != null) setPos(best.x, best.y, best.z);
     }
 
     /**
