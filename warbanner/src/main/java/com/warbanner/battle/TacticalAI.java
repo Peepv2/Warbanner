@@ -211,7 +211,13 @@ final class TacticalAI {
                         + (slotPos.z - ownFormation.centroid.z) * lz;
                 double enemyLane = (c.getX() - ownFormation.centroid.x) * lx
                         + (c.getZ() - ownFormation.centroid.z) * lz;
-                sc += Math.min(3.0, Math.abs(enemyLane - soldierLane) * 0.22);
+                double laneError = Math.abs(enemyLane - soldierLane);
+                // Keep men working across their own part of the frontage. Make the preference strong
+                // enough to beat a small distance advantage, but soften it for an existing target so
+                // soldiers do not churn targets while the lines move.
+                double lanePenalty = Math.min(7.0, laneError * 0.55);
+                if (c == s.combatTarget) lanePenalty *= 0.35;
+                sc += lanePenalty;
             }
             if (sc < bs) { bs = sc; best = c; }
         }
