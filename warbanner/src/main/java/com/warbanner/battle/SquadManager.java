@@ -222,7 +222,7 @@ public class SquadManager {
     }
 
     /** Clears cached marching state whenever a goal is cancelled or completed. */
-    private static void clearFormationRoute(Squad sq) {
+    static void clearFormationRoute(Squad sq) {
         sq.formationPath = null;
         sq.formationPathTarget = null;
         sq.formationPathNode = 0;
