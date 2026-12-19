@@ -390,6 +390,10 @@ public class SquadManager {
                 advanceToGoal(level, sq, mine, eff);
             }
             if (sq.goal != null) sq.settled = false;
+            else {
+                sq.formationPath = null;
+                sq.formationPathTarget = null;
+            }
 
             // wheel to face men who are hitting the flank or rear
             if (!sq.hold && !sq.engaged && !sq.moveOrderActive && sq.goal == null) {
@@ -617,7 +621,8 @@ public class SquadManager {
     private static Vec3 formationWaypoint(ServerLevel level, Squad sq, List<SoldierEntity> mine) {
         int now = level.getServer().getTickCount();
         BlockPos target = BlockPos.containing(sq.goal);
-        boolean targetChanged = sq.formationPathTarget == null || !sq.formationPathTarget.equals(target);
+        boolean targetChanged = sq.formationPathTarget == null
+                || sq.formationPathTarget.distSqr(target) > 16.0; // small enemy-focus shifts should not restart a useful route
         if (targetChanged) {
             sq.formationPath = null;
             sq.formationPathTarget = target;
