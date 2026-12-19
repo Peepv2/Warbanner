@@ -622,7 +622,7 @@ public class SquadManager {
         int now = level.getServer().getTickCount();
         BlockPos target = BlockPos.containing(sq.goal);
         boolean targetChanged = sq.formationPathTarget == null
-                || sq.formationPathTarget.distSqr(target) > 16.0; // small enemy-focus shifts should not restart a useful route
+                || sq.formationPathTarget.distSqr(target) > 9.0; // small enemy-focus shifts should not restart a useful route
         if (targetChanged) {
             sq.formationPath = null;
             sq.formationPathTarget = target;
@@ -655,7 +655,7 @@ public class SquadManager {
             sq.formationPathNode++;
         }
 
-        if (path.canReach() && sq.anchor.subtract(sq.goal).horizontalDistanceSqr() <= 4.0
+        if (path.canReach() && sq.anchor.subtract(sq.goal).horizontalDistanceSqr() <= 1.0
                 && Math.abs(sq.anchor.y - sq.goal.y) <= 1.0)
             return groundAt(level, sq.goal);
         // The navigator found only a partial route, or the goal shifted away from the route's end.
