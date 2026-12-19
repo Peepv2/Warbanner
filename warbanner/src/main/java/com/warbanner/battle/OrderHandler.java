@@ -93,7 +93,24 @@ public class OrderHandler {
             return;
         }
         if (o.kind() == 5) {                       // hold-position stance (formation field: 1 = on)
-            for (Squad s : squads) s.hold = o.formation() != 0;
+            boolean hold = o.formation() != 0;
+            for (Squad s : squads) {
+                s.hold = hold;
+                if (!hold) continue;
+                // HOLD is a position order, not just a combat preference: cancel any march,
+                // attack advance, or regroup route so the line actually stays where commanded.
+                s.attackTarget = 0;
+                s.moveOrderActive = false;
+                if (s.regrouping) s.pace = s.regroupPace;
+                s.regrouping = false;
+                s.goal = null;
+                clearMarchState(p, s);
+                s.engaged = false;
+                s.engagedTarget = 0;
+                s.yielding = false;
+                if (s.centroid != null) s.anchor = s.centroid;
+                s.settled = false;
+            }
             return;
         }
         if (o.kind() == 4) {                       // halt: stop fighting, regroup where we stand
