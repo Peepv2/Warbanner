@@ -41,8 +41,9 @@ final class Rout {
         boolean escaping = false;
         if (g != null) {
             BlockPos tp = BlockPos.containing(g);
-            if (nav.getTargetPos() == null || !nav.getTargetPos().equals(tp)
-                    || (nav.isDone() && s.tickCount % 10 == 0)) {
+            // A completed route needs an immediate replacement. Waiting for a global 10-tick
+            // boundary left routers standing still between otherwise valid escape path segments.
+            if (nav.getTargetPos() == null || !nav.getTargetPos().equals(tp) || nav.isDone()) {
                 if (nav.moveTo(g.x, g.y, g.z, speed)) {
                     escaping = true;
                 } else {
