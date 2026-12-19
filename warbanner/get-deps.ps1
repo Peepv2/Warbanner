@@ -57,22 +57,15 @@ Get-ModrinthFile -Project "player-animation-library" -ExpectedFilePattern '^Play
 Get-ModrinthFile -Project "entity-model-features" -ExpectedFilePattern '^entity_model_features-3\.3\.16-1\.21-neoforge\.jar$' -Loader "neoforge" -Destination $mods
 Get-ModrinthFile -Project "entitytexturefeatures" -ExpectedFilePattern '^entity_texture_features-7\.2\.10-1\.21-neoforge\.jar$' -Loader "neoforge" -Destination $mods
 
-function Get-CurseForgePack([string]$FileId, [string]$FileName, [string]$Destination, [string]$Prefix) {
-    # CurseForge file IDs are pinned so the installer cannot drift to a release
-    # for a different Minecraft generation.
-    Get-ChildItem $Destination -Filter "$Prefix*.zip" -File -ErrorAction SilentlyContinue | Remove-Item -Force
-    $url = "https://www.curseforge.com/minecraft/texture-packs/$(
-        if ($Prefix -eq "FreshAnimations_") { "fresh-animations" } else { "fa-player-extension" }
-    )/download/$FileId/file"
-    $output = Join-Path $Destination $FileName
-    Invoke-WebRequest -Uri $url -OutFile $output
-    if (-not (Test-Path $output) -or (Get-Item $output).Length -lt 10000) {
-        throw "CurseForge download for '$FileName' did not produce a valid pack file."
-    }
-    Write-Host "Downloaded $FileName"
-}
-
-Get-CurseForgePack -FileId "9394023" -FileName "FreshAnimations_v1.11.2_1.20.zip" -Destination $packs -Prefix "FreshAnimations_"
-Get-CurseForgePack -FileId "8245230" -FileName "FA+Player-v1.1.zip" -Destination $packs -Prefix "FA+Player-"
-
+# CurseForge serves these files behind a browser-based Cloudflare challenge.
+# Do not use Invoke-WebRequest here: it saves the challenge HTML instead of a ZIP.
+Write-Host ""
+Write-Host "Mod dependencies are installed. Download the two resource packs in your browser:"
+Write-Host "Fresh Animations (1.20+ / includes Minecraft 1.21.1):"
+Write-Host "https://www.curseforge.com/minecraft/texture-packs/fresh-animations/files/9394023"
+Write-Host "Player Extension (includes Minecraft 1.21.1):"
+Write-Host "https://www.curseforge.com/minecraft/texture-packs/fa-player-extension/files/8245230"
+Write-Host ""
+Write-Host "Save both downloaded ZIP files to: $packs"
+Write-Host "Keep the ZIP files compressed; do not extract them."
 Write-Host "Enable both packs in Options > Resource Packs. Put Player Extension above Fresh Animations."
