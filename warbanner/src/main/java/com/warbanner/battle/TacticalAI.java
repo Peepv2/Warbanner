@@ -292,6 +292,8 @@ final class TacticalAI {
             s.avoidTarget = s.combatTarget.getUUID();
             s.avoidUntil = s.tickCount + AVOID_TICKS;
             s.assistTarget = null;
+            s.assistVia = null;
+            s.assistViaUntil = 0;
             retarget(ctx, s, null);
             s.stareTicks = 0;
         }
