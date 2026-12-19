@@ -153,30 +153,37 @@ public class SquadManager {
         return best;
     }
 
-    /** Aim a charge at the densest nearby pocket of the target squad, not its geometric center. */
-    private static Vec3 enemyConcentration(List<SoldierEntity> enemies, Vec3 fallback) {
+    /** Aim attacks at the densest active pocket, using the nearest equally dense pocket as a tie-break. */
+    private static Vec3 enemyConcentration(List<SoldierEntity> enemies, Vec3 fallback, Vec3 origin) {
         if (enemies == null || enemies.isEmpty()) return fallback;
         final double radiusSqr = 9.0 * 9.0;
         SoldierEntity seed = null;
         int most = 0;
+        double nearest = Double.MAX_VALUE;
         for (SoldierEntity candidate : enemies) {
+            if (!candidate.isAlive() || candidate.routing) continue;
             int nearby = 0;
             for (SoldierEntity other : enemies)
-                if (candidate.distanceToSqr(other) <= radiusSqr) nearby++;
-            if (nearby > most) {
+                if (other.isAlive() && !other.routing
+                        && candidate.position().subtract(other.position()).horizontalDistanceSqr() <= radiusSqr) nearby++;
+            double distance = candidate.position().subtract(origin).horizontalDistanceSqr();
+            if (nearby > most || (nearby == most && nearby > 0 && distance < nearest)) {
                 most = nearby;
+                nearest = distance;
                 seed = candidate;
             }
         }
-        if (seed == null || most <= 1) return fallback;
+        if (seed == null) return fallback;
+        if (most == 1) return seed.position();  // a lone survivor is still the correct attack objective
         double x = 0, y = 0, z = 0;
         int count = 0;
         for (SoldierEntity other : enemies) {
-            if (seed.distanceToSqr(other) > radiusSqr) continue;
+            if (!other.isAlive() || other.routing
+                    || seed.position().subtract(other.position()).horizontalDistanceSqr() > radiusSqr) continue;
             x += other.getX(); y += other.getY(); z += other.getZ();
             count++;
         }
-        return count == 0 ? fallback : new Vec3(x / count, y / count, z / count);
+        return count == 0 ? seed.position() : new Vec3(x / count, y / count, z / count);
     }
 
     private static final int UPDATE_TICKS = 5;
@@ -268,15 +275,45 @@ public class SquadManager {
             }
             Squad tsq = sq.attackTarget != 0 ? SQUADS.get(sq.attackTarget) : null;
             List<SoldierEntity> enemies = tsq != null ? alive.get(tsq) : null;
-            boolean hasTarget = !sq.regrouping && tsq != null && enemies != null && !enemies.isEmpty() && tsq.centroid != null;
+            List<SoldierEntity> targetEnemies = enemies == null ? List.of()
+                    : enemies.stream().filter(enemy -> enemy.isAlive() && !enemy.routing).toList();
+            boolean hasTarget = !sq.regrouping && tsq != null && !targetEnemies.isEmpty() && tsq.centroid != null;
+            if (tsq != null && !hasTarget && sq.attackTarget != 0) {
+                // Do not keep marching toward a squad that has no formed soldiers left to fight.
+                sq.attackTarget = 0;
+                sq.engaged = false;
+                sq.engagedTarget = 0;
+                sq.goal = null;
+                sq.goalYaw = Float.NaN;
+                tsq = null;
+            }
 
-            // hostile soldiers close by (men who are already running away are no longer a threat)
+            // All nearby hostiles still affect morale and routing.
             List<SoldierEntity> threats = new ArrayList<>();
             for (Squad o : SQUADS.values()) {
                 if (o.team == sq.team || o.dimension != sq.dimension || o.centroid == null) continue;
                 if (o.centroid.subtract(sq.centroid).horizontalDistanceSqr() > 30.0 * 30.0) continue;
                 List<SoldierEntity> ol = alive.get(o);
                 if (ol != null) for (SoldierEntity x : ol) if (!x.routing) threats.add(x);
+            }
+
+            // During an explicit attack order, target the assigned squad first. Other squads only
+            // enter the combat candidate list when one of them is actively attacking this formation.
+            List<SoldierEntity> combatThreats = threats;
+            if (hasTarget) {
+                Set<UUID> ownIds = new HashSet<>();
+                for (SoldierEntity soldier : mine) ownIds.add(soldier.getUUID());
+                Map<UUID, SoldierEntity> focused = new LinkedHashMap<>();
+                for (SoldierEntity enemy : targetEnemies) focused.put(enemy.getUUID(), enemy);
+                for (SoldierEntity enemy : threats) {
+                    if (focused.containsKey(enemy.getUUID())) continue;
+                    if (enemy.combatTarget instanceof SoldierEntity victim && ownIds.contains(victim.getUUID())) {
+                        double defenseRange = enemy.unit.reach + 2.5;
+                        if (enemy.distanceToSqr(victim) <= defenseRange * defenseRange)
+                            focused.put(enemy.getUUID(), enemy);
+                    }
+                }
+                combatThreats = new ArrayList<>(focused.values());
             }
 
             // individual morale: every man breaks or rallies on his own; the broken run, the rest carry on
@@ -308,13 +345,14 @@ public class SquadManager {
             Pace eff = resolvePace(sq, mine);
             float avgStamina = sq.staminaPct / 100f;
 
-            Vec3 enemyFocus = hasTarget ? enemyConcentration(enemies, tsq.anchor) : null;
+            Vec3 enemyFocus = hasTarget
+                    ? enemyConcentration(targetEnemies, tsq.anchor, sq.centroid != null ? sq.centroid : sq.anchor) : null;
             double dist = hasTarget ? Math.sqrt(enemyFocus.subtract(sq.anchor).horizontalDistanceSqr()) : 0;
             boolean continuingEngagement = hasTarget && sq.engaged && sq.engagedTarget == tsq.id;
             double engageLimit = MARCH_RADIUS + (continuingEngagement ? 6.0 : 0.0);
             if (hasTarget && dist <= engageLimit) {
                 sq.goal = null;
-                advanceLine(level, sq, mine, tsq, enemies, enemyFocus, eff);   // ENGAGE: close on the densest enemy pocket
+                advanceLine(level, sq, mine, tsq, targetEnemies, enemyFocus, eff);   // ENGAGE: close on the densest enemy pocket
             } else {
                 sq.engaged = false;
                 sq.engagedTarget = 0;
@@ -338,7 +376,7 @@ public class SquadManager {
                     sq.yaw = Mth.approachDegrees(sq.yaw, heading, Math.min(4f, turnRate(sq, mine.size(), eff)));
             }
 
-            holdRanks(level, sq, mine, threats, ctx, eff, avgStamina);
+            holdRanks(level, sq, mine, combatThreats, ctx, eff, avgStamina);
             drainStamina(mine);
             ShieldPush.update(sq, mine, level);
         }
