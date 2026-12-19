@@ -927,6 +927,14 @@ public class SquadManager {
                         : threats;
             SoldierEntity best = TacticalAI.pickDirect(s, p, immediateThreats, ctx, ratio,
                     sq.regrouping || sq.moveOrderActive);
+            // A reserve holding an active line should watch the nearest enemy, not keep
+            // staring at the squad's old locked bearing while his neighbours fight.
+            if (best == null && sq.engaged && !sq.regrouping && !sq.moveOrderActive && !threats.isEmpty()) {
+                SoldierEntity facingThreat = nearestTo(threats, s.position());
+                if (facingThreat != null)
+                    s.slotYaw = (float) (Mth.atan2(-(facingThreat.getX() - s.getX()),
+                            facingThreat.getZ() - s.getZ()) * Mth.RAD_TO_DEG);
+            }
             if (sq.regrouping) {
                 if (s.assistTarget != null) s.slotIndex = -1;
                 s.assistTarget = null;
