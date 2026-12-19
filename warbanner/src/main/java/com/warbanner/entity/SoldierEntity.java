@@ -294,8 +294,9 @@ public class SoldierEntity extends PathfinderMob {
 
     @Override
     public void aiStep() {
-        // Squad movement is applied after vanilla AI each tick. Do not cancel paths just because
-        // a soldier is near his slot: that left him steering directly into nearby walls and ledges.
+        // Once close to his assigned post, use the squad's direct steering instead of letting
+        // navigation keep pulling him around. The tick method falls back to navigation if blocked.
+        if (!level().isClientSide && slot != null && distanceToSqr(slot) <= 36.0) getNavigation().stop();
         super.aiStep();
     }
 
@@ -388,6 +389,24 @@ public class SoldierEntity extends PathfinderMob {
                             || (getNavigation().isDone() && tickCount % 10 == 0))
                         getNavigation().moveTo(goalX, slot.y, goalZ, pace.speedMod);
                 }
+            }
+        } else if (d2 <= 36.0) {
+            // Restore the older, responsive close-range steering. Navigation remains the fallback
+            // when a wall, fence, or terrain edge blocks the soldier's short approach.
+            double distance = Math.sqrt(d2);
+            double step = Math.min(0.35, distance * 0.25);
+            double mx = distance > 0.05 ? dx / distance * step : 0.0;
+            double mz = distance > 0.05 ? dz / distance * step : 0.0;
+            AABB swept = getBoundingBox().expandTowards(mx * 2.0, 0.0, mz * 2.0);
+            if (level().noBlockCollision(this, swept)) {
+                getNavigation().stop();
+                getMoveControl().setWantedPosition(goalX, slot.y, goalZ, pace.speedMod);
+            } else {
+                BlockPos targetPos = BlockPos.containing(goalX, slot.y, goalZ);
+                BlockPos currentTarget = getNavigation().getTargetPos();
+                if (currentTarget == null || !currentTarget.equals(targetPos)
+                        || (getNavigation().isDone() && tickCount % 10 == 0))
+                    getNavigation().moveTo(goalX, slot.y, goalZ, pace.speedMod);
             }
         } else {
             BlockPos targetPos = BlockPos.containing(goalX, slot.y, goalZ);
