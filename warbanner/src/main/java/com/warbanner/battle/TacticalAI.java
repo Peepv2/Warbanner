@@ -276,7 +276,7 @@ final class TacticalAI {
             // when the lane, pressure, or lack of alternatives makes it the right decision.
             if (!defending && c.combatTarget instanceof SoldierEntity engaged
                     && engaged != s && engaged.team == s.team && occupied(c))
-                sc += c == s.combatTarget ? 0.0 : 3.5;
+                sc += 3.5;
             // During a formed engagement, prefer the enemy in this soldier's own frontage lane.
             // This keeps the line distributed across its width instead of letting nearby men drift
             // toward the same attractive target in the centre. Rescue/intercept targets still use
