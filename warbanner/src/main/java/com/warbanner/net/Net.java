@@ -1,6 +1,7 @@
 package com.warbanner.net;
 
 import com.warbanner.WarBanner;
+import com.warbanner.battle.CombatModeState;
 import com.warbanner.battle.OrderHandler;
 import com.warbanner.client.ClientState;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,6 +20,10 @@ public class Net {
         r.playToServer(OrderPayload.TYPE, OrderPayload.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> {
                     if (ctx.player() instanceof ServerPlayer sp) OrderHandler.apply(sp, p);
+                }));
+        r.playToServer(CombatModePayload.TYPE, CombatModePayload.CODEC,
+                (p, ctx) -> ctx.enqueueWork(() -> {
+                    if (ctx.player() instanceof ServerPlayer sp) CombatModeState.set(sp.getUUID(), p.enabled());
                 }));
     }
 }
