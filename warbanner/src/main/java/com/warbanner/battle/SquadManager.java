@@ -590,7 +590,10 @@ public class SquadManager {
         for (SoldierEntity s : mine) {
             s.hold = sq.hold;
             s.squadId = sq.id;
-            s.underAttack = ctx.pressure.getOrDefault(s.getUUID(), 0) > 0;
+            boolean recentlyHit = s.recentAttacker != null && s.recentAttacker.isAlive()
+                    && s.tickCount - s.lastAttackedTick <= 30
+                    && s.distanceToSqr(s.recentAttacker) <= (s.unit.reach + 4.0) * (s.unit.reach + 4.0);
+            s.underAttack = ctx.pressure.getOrDefault(s.getUUID(), 0) > 0 || recentlyHit;
             TacticalAI.watchStare(s, ctx);
         }
 
