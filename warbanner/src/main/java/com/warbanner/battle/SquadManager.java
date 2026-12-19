@@ -301,7 +301,10 @@ public class SquadManager {
             List<SoldierEntity> targetEnemies = enemies == null ? List.of()
                     : enemies.stream().filter(enemy -> enemy.isAlive() && !enemy.routing).toList();
             boolean hasTarget = !sq.regrouping && tsq != null && !targetEnemies.isEmpty() && tsq.centroid != null;
-            if (tsq != null && !hasTarget && sq.attackTarget != 0) {
+            // Members absent from the loaded-entity list are in unloaded chunks, not necessarily dead.
+            // Preserve an attack order while any target members are unloaded so it can resume when they load.
+            boolean targetHasUnloadedMembers = tsq != null && tsq.members.size() > (enemies == null ? 0 : enemies.size());
+            if (tsq != null && !hasTarget && !targetHasUnloadedMembers && sq.attackTarget != 0) {
                 // Do not keep marching toward a squad that has no formed soldiers left to fight.
                 sq.attackTarget = 0;
                 sq.engaged = false;
