@@ -31,7 +31,7 @@ final class TacticalAI {
     static final class Context {
         final Map<UUID, Integer> loads = new HashMap<>();        // foe -> friends (any squad) assigned to him
         final Map<UUID, Integer> pressure = new HashMap<>();     // man -> enemies currently on him
-        final Map<UUID, List<Vec3>> claims = new HashMap<>();    // foe -> where his attackers stand / will stand
+        final Map<UUID, Map<UUID, Vec3>> claims = new HashMap<>(); // foe -> soldier -> claimed approach position
     }
 
     static Context begin(Collection<List<SoldierEntity>> squads) {
@@ -44,7 +44,7 @@ final class TacticalAI {
                 // reserve attackers or contribute pressure in a world where the target cannot fight.
                 if (t == null || !t.isAlive() || t.level() != s.level()) continue;
                 c.loads.merge(t.getUUID(), 1, Integer::sum);
-                c.claims.computeIfAbsent(t.getUUID(), k -> new ArrayList<>()).add(s.position());
+                c.claims.computeIfAbsent(t.getUUID(), k -> new HashMap<>()).put(s.getUUID(), s.position());
                 // Pressure belongs to the soldier being attacked, not the enemy he is attacking.
                 if (t instanceof SoldierEntity victim && victim.team != s.team
                         && s.distanceToSqr(victim) <= sq(s.unit.reach + 2.5))
@@ -244,47 +244,29 @@ final class TacticalAI {
     /** The assist system reserves the spot a man is travelling to, not the rank position he is leaving. */
     private static void retarget(Context ctx, SoldierEntity s, LivingEntity t, Vec3 claimPosition) {
         if (s.combatTarget == t) {
-            // A soldier can keep the same opponent while changing from a rank position to an assist ring.
-            // Move his reservation in that case too, or the old position and new position both stay claimed.
-            if (t != null && claimPosition.distanceToSqr(s.position()) > 1.0e-4) {
-                List<Vec3> claims = ctx.claims.get(t.getUUID());
-                if (claims != null && !claims.isEmpty()) {
-                    int nearest = 0;
-                    double nearestDistance = Double.MAX_VALUE;
-                    for (int i = 0; i < claims.size(); i++) {
-                        double distance = claims.get(i).distanceToSqr(s.position());
-                        if (distance < nearestDistance) { nearestDistance = distance; nearest = i; }
-                    }
-                    if (nearestDistance <= 4.0) claims.remove(nearest);
-                    claims.add(claimPosition);
-                }
+            // Keep this soldier's reservation attached to his UUID. Coordinate-only removal can
+            // accidentally erase a nearby teammate's approach claim in a crowded formation.
+            if (t != null) {
+                Map<UUID, Vec3> claims = ctx.claims.computeIfAbsent(t.getUUID(), k -> new HashMap<>());
+                Vec3 previous = claims.put(s.getUUID(), claimPosition);
+                if (previous == null) ctx.loads.merge(t.getUUID(), 1, Integer::sum);
             }
             return;
         }
         if (s.combatTarget != null) {
             UUID oldId = s.combatTarget.getUUID();
-            ctx.loads.merge(oldId, -1, Integer::sum);
-            List<Vec3> oldClaims = ctx.claims.get(oldId);
-            if (oldClaims != null && !oldClaims.isEmpty()) {
-                Vec3 position = s.position();
-                int nearest = 0;
-                double nearestDistance = Double.MAX_VALUE;
-                for (int i = 0; i < oldClaims.size(); i++) {
-                    double distance = oldClaims.get(i).distanceToSqr(position);
-                    if (distance < nearestDistance) {
-                        nearestDistance = distance;
-                        nearest = i;
-                    }
-                }
-                // Remove this soldier's old reservation so a later helper can use the freed approach lane.
-                if (nearestDistance <= 4.0) oldClaims.remove(nearest);
+            Map<UUID, Vec3> oldClaims = ctx.claims.get(oldId);
+            // A stale / unloaded / cross-dimension target may have been excluded by begin().
+            // Only release a load when this soldier actually owned a reservation in this context.
+            if (oldClaims != null && oldClaims.remove(s.getUUID()) != null) {
+                ctx.loads.computeIfPresent(oldId, (id, count) -> count <= 1 ? null : count - 1);
                 if (oldClaims.isEmpty()) ctx.claims.remove(oldId);
             }
         }
         s.combatTarget = t;
         if (t != null) {
             ctx.loads.merge(t.getUUID(), 1, Integer::sum);
-            ctx.claims.computeIfAbsent(t.getUUID(), k -> new ArrayList<>()).add(claimPosition);
+            ctx.claims.computeIfAbsent(t.getUUID(), k -> new HashMap<>()).put(s.getUUID(), claimPosition);
         }
     }
 
@@ -410,7 +392,7 @@ final class TacticalAI {
     private static double pickAngle(SoldierEntity s, SoldierEntity foe, Context ctx, boolean allowRear) {
         double r = ringRadius(s);
         double exposure = (occupied(foe) ? 2.5 : 1.5) + (foe.unit.shielded ? 1.0 : 0.0);
-        List<Vec3> claimed = ctx.claims.getOrDefault(foe.getUUID(), List.of());
+        Map<UUID, Vec3> claimed = ctx.claims.getOrDefault(foe.getUUID(), Map.of());
         Squad enemyFormation = SquadManager.get(foe.squadId);
         boolean intactRank = enemyFormation != null && !enemyFormation.routed
                 && enemyFormation.members.size() >= 3;
@@ -430,7 +412,7 @@ final class TacticalAI {
         for (double a : approachAngles) {
             Vec3 p = ringAt(foe, a, r);
             double cost = exposure * Math.cos(a) + 0.2 * Math.sqrt(s.distanceToSqr(p));
-            for (Vec3 q : claimed) if (q.distanceToSqr(p) < 2.25) cost += 5.0;   // keep 1.5 blocks apart
+            for (Vec3 q : claimed.values()) if (q.distanceToSqr(p) < 2.25) cost += 5.0;   // keep 1.5 blocks apart
             if (cost < bestC) { bestC = cost; bestA = a; }
         }
         return bestA;
