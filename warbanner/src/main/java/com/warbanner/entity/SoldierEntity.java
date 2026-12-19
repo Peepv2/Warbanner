@@ -113,6 +113,42 @@ public class SoldierEntity extends PathfinderMob {
     public LivingEntity swingTarget;       // locked in when the windup starts
     private boolean enemyNear;
 
+    private BlockPos trackedNavTarget;
+    private Vec3 navProgressPosition;
+    private int navProgressTick;
+    private int navRepathAt;
+
+    private void navigateToSlot(double x, double y, double z) {
+        BlockPos target = BlockPos.containing(x, y, z);
+        var nav = getNavigation();
+        if (trackedNavTarget == null || !trackedNavTarget.equals(target)) {
+            trackedNavTarget = target;
+            navProgressPosition = position();
+            navProgressTick = tickCount;
+            navRepathAt = tickCount;
+            nav.stop();
+        } else if (tickCount - navProgressTick >= 30) {
+            // A path that has not moved the soldier for 1.5 seconds is probably blocked
+            // by terrain or a changing crowd. Drop it and give the navigator a fresh route.
+            if (!nav.isDone() && navProgressPosition != null
+                    && position().distanceToSqr(navProgressPosition) < 0.16) {
+                nav.stop();
+                navRepathAt = tickCount;
+            }
+            navProgressPosition = position();
+            navProgressTick = tickCount;
+        }
+
+        boolean wrongTarget = nav.getTargetPos() == null || !nav.getTargetPos().equals(target);
+        if (wrongTarget || nav.isDone() || tickCount >= navRepathAt) {
+            if (nav.moveTo(x, y, z, pace.speedMod)) {
+                navRepathAt = tickCount + 100; // periodically refresh long paths as the battlefield changes
+            } else {
+                navRepathAt = tickCount + 10;  // retry failed/partial requests without hammering pathfinding
+            }
+        }
+    }
+
     private int clientPhaseStart;          // client only: tickCount when the current phase began
 
     public SoldierEntity(EntityType<? extends SoldierEntity> type, Level level) {
@@ -379,11 +415,7 @@ public class SoldierEntity extends PathfinderMob {
                     getNavigation().stop();
                     setDeltaMovement(mx, getDeltaMovement().y, mz);
                 } else {
-                    BlockPos targetPos = BlockPos.containing(goalX, slot.y, goalZ);
-                    BlockPos currentTarget = getNavigation().getTargetPos();
-                    if (currentTarget == null || !currentTarget.equals(targetPos)
-                            || (getNavigation().isDone() && tickCount % 10 == 0))
-                        getNavigation().moveTo(goalX, slot.y, goalZ, pace.speedMod);
+                    navigateToSlot(goalX, slot.y, goalZ);
                 }
             }
         } else if (d2 <= 36.0) {
@@ -400,18 +432,10 @@ public class SoldierEntity extends PathfinderMob {
                 getNavigation().stop();
                 getMoveControl().setWantedPosition(goalX, slot.y, goalZ, pace.speedMod);
             } else {
-                BlockPos targetPos = BlockPos.containing(goalX, slot.y, goalZ);
-                BlockPos currentTarget = getNavigation().getTargetPos();
-                if (currentTarget == null || !currentTarget.equals(targetPos)
-                        || (getNavigation().isDone() && tickCount % 10 == 0))
-                    getNavigation().moveTo(goalX, slot.y, goalZ, pace.speedMod);
+                navigateToSlot(goalX, slot.y, goalZ);
             }
         } else {
-            BlockPos targetPos = BlockPos.containing(goalX, slot.y, goalZ);
-            BlockPos currentTarget = getNavigation().getTargetPos();
-            if (currentTarget == null || !currentTarget.equals(targetPos)
-                    || (getNavigation().isDone() && tickCount % 10 == 0))
-                getNavigation().moveTo(goalX, slot.y, goalZ, pace.speedMod);
+            navigateToSlot(goalX, slot.y, goalZ);
         }
         if (t != null && (!reposition || distanceToSqr(t) <= (unit.reach + 1.0) * (unit.reach + 1.0))) face(t);
         else {                                          // turn to the formation's facing smoothly, never snap
