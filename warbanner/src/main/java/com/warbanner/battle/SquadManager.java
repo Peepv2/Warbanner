@@ -760,7 +760,16 @@ public class SquadManager {
             Vec3 point = new Vec3(node.getX() + 0.5, node.getY(), node.getZ() + 0.5);
             if (sq.anchor.subtract(point).horizontalDistanceSqr() > 0.64
                     || Math.abs(sq.anchor.y - point.y) > 1.0) {
-                return groundAt(level, point);
+                // A cached path can outlive the blocks it was planned through. Validate the next
+                // step against the current terrain before moving the shared formation anchor.
+                SoldierEntity reference = nearestTo(mine, sq.anchor);
+                Vec3 safePoint = groundAt(level, point);
+                if (reference == null || !hasSafeFooting(level, reference, safePoint)) {
+                    sq.formationPath = null;
+                    sq.formationPathRefreshAt = now + 10;
+                    return null;
+                }
+                return safePoint;
             }
             sq.formationPathNode++;
         }
