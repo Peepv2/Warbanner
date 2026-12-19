@@ -216,7 +216,8 @@ final class TacticalAI {
     // ------------------------------------------------------------------ front line
 
     /** Best foe reachable from this man's place in the ranks (stepping at most his leash). */
-    static SoldierEntity pickDirect(SoldierEntity s, Vec3 slotPos, List<SoldierEntity> threats, Context ctx, double ratio) {
+    static SoldierEntity pickDirect(SoldierEntity s, Vec3 slotPos, List<SoldierEntity> threats, Context ctx,
+                                       double ratio, boolean allowDirectDefense) {
         double stand = SoldierEntity.standOff(s.unit);
         // Only consider foes he can actually hit from where he may stand. Under KCC that is its attack distance, which
         // is shorter than the weapon reach, so a foe at 2.5 blocks must not count as "his target" for a man who cannot
@@ -232,9 +233,13 @@ final class TacticalAI {
             // A reserve must enter through the assist system so he gets a real support position
             // and is removed from the slot pool. Assigning him as a direct target kept him planted
             // at his old rank slot, which looked like he was watching the fight instead of helping.
-            if (defendingAlly(s, c, ctx)) continue;
+            boolean defending = defendingAlly(s, c, ctx);
+            // During a march or regroup the assist system is intentionally disabled. Let nearby
+            // defenders engage these threats directly instead of filtering them out with no rescue assigned.
+            if (defending && !allowDirectDefense) continue;
             double d = Math.sqrt(Math.min(c.distanceToSqr(slotPos), c.distanceToSqr(s)));
-            double localRadius = Math.max(s.unit.reach + 2.5, Formation.SPACING * 4.0);
+            double localRadius = Math.max(Math.max(s.unit.reach + 2.5, Formation.SPACING * 4.0),
+                    allowDirectDefense ? 8.0 : 0.0);
             boolean localThreat = s.distanceToSqr(c) <= sq(localRadius);
             // Recovery restriction must take precedence over the local-threat extension.
             double allowed = recovering ? limit : localThreat ? Math.max(limit, localRadius) : limit;
