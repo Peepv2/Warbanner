@@ -141,7 +141,8 @@ final class TacticalAI {
 
     /** An engaged soldier may leave his own fight only to answer a separate, nearby crisis. */
     static boolean shouldPeelForSupport(SoldierEntity s, List<SoldierEntity> threats, Context ctx) {
-        if (s.combatTarget == null || s.assistTarget != null) return false;
+        // A man who was just hit must defend himself before peeling away to help another ally.
+        if (s.combatTarget == null || s.assistTarget != null || isRecentAttacker(s, s.recentAttacker)) return false;
         for (SoldierEntity foe : threats) {
             if (foe != s.combatTarget && defendingAlly(s, foe, ctx)) return true;
         }
