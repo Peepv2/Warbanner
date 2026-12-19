@@ -92,6 +92,22 @@ final class TacticalAI {
         return s.avoidTarget != null && s.tickCount < s.avoidUntil && s.avoidTarget.equals(c.getUUID());
     }
 
+    /** Prevent routine attacks through the rear of an intact enemy formation; exposed flanks remain valid. */
+    private static boolean behindIntactFormation(SoldierEntity attacker, SoldierEntity foe) {
+        Squad formation = SquadManager.get(foe.squadId);
+        if (formation == null || formation.routed || formation.members.size() < 3 || formation.centroid == null)
+            return false;
+        double yaw = formation.yaw * Mth.DEG_TO_RAD;
+        double fx = -Math.sin(yaw), fz = Math.cos(yaw);
+        double lx = Math.cos(yaw), lz = Math.sin(yaw);
+        double dx = attacker.getX() - formation.centroid.x;
+        double dz = attacker.getZ() - formation.centroid.z;
+        double behind = dx * fx + dz * fz;
+        double lateral = dx * lx + dz * lz;
+        double halfWidth = formation.effectiveWidth() * Formation.SPACING * 0.5 + 2.5;
+        return behind < -2.0 && Math.abs(lateral) <= halfWidth;
+    }
+
     /** A nearby soldier may prioritize an enemy actively attacking a nearby ally who is locally outnumbered. */
     static boolean defendingAlly(SoldierEntity s, SoldierEntity foe, Context ctx) {
         if (!(foe.combatTarget instanceof SoldierEntity victim) || victim.team != s.team || victim == s) return false;
@@ -157,7 +173,7 @@ final class TacticalAI {
         SoldierEntity best = null;
         double bs = Double.MAX_VALUE;
         for (SoldierEntity c : threats) {
-            if (!c.isAlive() || blocked(s, c)) continue;
+            if (!c.isAlive() || blocked(s, c) || behindIntactFormation(s, c)) continue;
             boolean intercept = defendingAlly(s, c, ctx);
             double d = Math.sqrt(Math.min(c.distanceToSqr(slotPos), c.distanceToSqr(s)));
             double localRadius = Math.max(s.unit.reach + 2.5, Formation.SPACING * 4.0);
@@ -250,7 +266,7 @@ final class TacticalAI {
                     && (!sq.hold || defendingAlly(s, foe, ctx)) && !sq.routed && s.staminaFrac >= ASSIST_DROP_STAMINA
                     && s.phase() != CombatState.STAGGERED
                     && s.distanceToSqr(foe) <= sq(pace.assistRadius * 2.0 + 6.0)
-                    && !blocked(s, foe);
+                    && !blocked(s, foe) && !behindIntactFormation(s, foe);
             if (!ok) { s.assistTarget = null; s.assistVia = null; continue; }
             SoldierEntity foe = (SoldierEntity) s.assistTarget;
             if (s.assistVia != null && (s.tickCount > s.assistViaUntil || s.distanceToSqr(s.assistVia) < 6.25))
@@ -300,7 +316,8 @@ final class TacticalAI {
             SoldierEntity best = null;
             double bs = Double.MAX_VALUE;
             for (SoldierEntity c : threats) {
-                if (!c.isAlive() || blocked(s, c) || (sq.hold && !defendingAlly(s, c, ctx))) continue;
+                if (!c.isAlive() || blocked(s, c) || behindIntactFormation(s, c)
+                        || (sq.hold && !defendingAlly(s, c, ctx))) continue;
                 double d = Math.sqrt(s.distanceToSqr(c));
                 if (d > reachR) continue;
                 double sc = score(s, c, d, ctx, ratio);
