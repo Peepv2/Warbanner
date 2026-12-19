@@ -121,6 +121,15 @@ final class TacticalAI {
         return critical || reserve;
     }
 
+    /** An engaged soldier may leave his own fight only to answer a separate, nearby crisis. */
+    static boolean shouldPeelForSupport(SoldierEntity s, List<SoldierEntity> threats, Context ctx) {
+        if (s.combatTarget == null || s.assistTarget != null) return false;
+        for (SoldierEntity foe : threats) {
+            if (foe != s.combatTarget && defendingAlly(s, foe, ctx)) return true;
+        }
+        return false;
+    }
+
     /** Lower is better. MAX_VALUE = this foe already has all the attackers he should. */
     private static double score(SoldierEntity s, SoldierEntity c, double dist, Context ctx, double ratio) {
         boolean occ = occupied(c);
@@ -338,8 +347,10 @@ final class TacticalAI {
             if (nearest.get(s) > reachR * reachR) continue;        // too far for this man (restless men look farther)
             SoldierEntity best = null;
             double bs = Double.MAX_VALUE;
+            boolean peelingForSupport = s.combatTarget != null;
             for (SoldierEntity c : threats) {
                 if (!c.isAlive() || blocked(s, c) || behindIntactFormation(s, c)
+                        || (peelingForSupport && !defendingAlly(s, c, ctx))
                         || (sq.hold && !defendingAlly(s, c, ctx))) continue;
                 double d = Math.sqrt(s.distanceToSqr(c));
                 if (d > reachR) continue;
