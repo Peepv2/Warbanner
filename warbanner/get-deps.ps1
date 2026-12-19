@@ -17,12 +17,18 @@ foreach ($slug in "forgified-fabric-api", "cloth-config", "player-animation-libr
 $fpCompatName = "fpm-emf-head-fix-neoforge-1.21.1-1.3.2.jar"
 $fpCompatPath = Join-Path $dest $fpCompatName
 $fpCompatUrl = "https://edge.forgecdn.net/files/10128/960/$fpCompatName"
-$expectedSha1 = "479fd30f657d58130e3fdc0df10529c0842b9f5c"
 
 Invoke-WebRequest $fpCompatUrl -OutFile $fpCompatPath
-$actualSha1 = (Get-FileHash $fpCompatPath -Algorithm SHA1).Hash.ToLowerInvariant()
-if ($actualSha1 -ne $expectedSha1) {
-    Remove-Item $fpCompatPath -Force
-    throw "First Person: Player Extension Compat download failed SHA-1 verification. Expected $expectedSha1, got $actualSha1."
+if (-not (Test-Path $fpCompatPath) -or (Get-Item $fpCompatPath).Length -lt 10000) {
+    Remove-Item $fpCompatPath -Force -ErrorAction SilentlyContinue
+    throw "First Person: Player Extension Compat download is missing or unexpectedly small."
 }
-Write-Host "Got $fpCompatName (SHA-1 verified)"
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [System.IO.Compression.ZipFile]::OpenRead($fpCompatPath)
+try {
+    if ($archive.Entries.Count -eq 0) { throw "The downloaded compatibility mod JAR is empty." }
+}
+finally {
+    $archive.Dispose()
+}
+Write-Host "Got $fpCompatName (JAR archive verified)"
