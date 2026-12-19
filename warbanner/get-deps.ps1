@@ -22,44 +22,34 @@ foreach ($pattern in $modPatterns) {
     Get-ChildItem $mods -Filter $pattern -File -ErrorAction SilentlyContinue | Remove-Item -Force
 }
 
-function Get-ModrinthFile([string]$Project, [string]$VersionNumber, [string]$Loader, [string]$Destination) {
+function Get-ModrinthFile([string]$Project, [string]$ExpectedFilePattern, [string]$Loader, [string]$Destination) {
     $url = "https://api.modrinth.com/v2/project/$Project/version"
     $versions = @(Invoke-RestMethod -Uri $url)
 
-    # Pin the release identity, not just a broad game-version tag. Some projects
-    # list several 1.21.x releases and Modrinth's newest compatible-looking entry
-    # may actually target 1.21.9 or 1.21.11.
-    $version = $versions | Where-Object {
-        $_.version_number -eq $VersionNumber -and
-        ($Loader -eq "" -or $_.loaders -contains $Loader) -and
-        $_.files -and $_.files.Count -gt 0
-    } | Select-Object -First 1
+    # Select by the exact artifact filename, not version_number. Modrinth's
+    # current version feed has returned mismatched files for some version entries.
+    $matches = @(
+        foreach ($version in $versions) {
+            if ($Loader -ne "" -and $version.loaders -notcontains $Loader) { continue }
+            foreach ($candidate in $version.files) {
+                if ($candidate.url -and $candidate.filename -match $ExpectedFilePattern) {
+                    [pscustomobject]@{
+                        Version = $version
+                        File = $candidate
+                    }
+                }
+            }
+        }
+    )
 
-    if (-not $version) {
-        throw "Pinned release '$VersionNumber' was not found for Modrinth project '$Project' (loader '$Loader')."
-    }
-
-    $file = $version.files | Where-Object {
-        $_.primary -and $_.url -and $_.filename
-    } | Select-Object -First 1
-    if (-not $file) {
-        $file = $version.files | Where-Object { $_.url -and $_.filename } | Select-Object -First 1
-    }
-    if (-not $file) {
-        throw "Modrinth returned no downloadable file for '$Project' version '$VersionNumber'."
+    if ($matches.Count -eq 0) {
+        throw "No exact compatible artifact matching '$ExpectedFilePattern' found for Modrinth project '$Project'."
     }
 
-    # Hard stop if the returned artifact doesn't match the pinned Minecraft target.
-    $allowed = switch ($Project) {
-        "forgified-fabric-api" { $file.filename -match '0\.116\.15.*1\.21\.1' }
-        "cloth-config" { $file.filename -match '^cloth-config-15\.0\.166-neoforge\.jar$' }
-        "player-animation-library" { $file.filename -match 'PlayerAnimationLibNeoforge-1\.1\.6\+mc\.1\.21\.1\.jar$' }
-        "entity-model-features" { $file.filename -match 'entity_model_features-3\.3\.16-neoforge-1\.21\.jar$' }
-        "entitytexturefeatures" { $file.filename -match 'entity_texture_features-7\.2\.10-1\.21-neoforge\.jar$' }
-        default { $true }
-    }
-    if (-not $allowed) {
-        throw "Pinned release '$VersionNumber' returned unexpected file '$($file.filename)'; refusing to install it."
+    $match = $matches | Select-Object -First 1
+    $file = $match.File
+    if ($file.filename -match '(^|[^0-9])26\.|mc\.26\.|1\.21\.(?:[2-9]|1[0-9])') {
+        throw "Refusing non-1.21.1 artifact '$($file.filename)' for '$Project'."
     }
 
     $output = Join-Path $Destination $file.filename
@@ -67,12 +57,12 @@ function Get-ModrinthFile([string]$Project, [string]$VersionNumber, [string]$Loa
     Write-Host "Downloaded $($file.filename)"
 }
 
-# Explicit Minecraft 1.21.1 / NeoForge releases. Do not auto-select newest versions.
-Get-ModrinthFile -Project "forgified-fabric-api" -VersionNumber "0.116.15+2.3.6+1.21.1" -Loader "neoforge" -Destination $mods
-Get-ModrinthFile -Project "cloth-config" -VersionNumber "15.0.166+neoforge" -Loader "neoforge" -Destination $mods
-Get-ModrinthFile -Project "player-animation-library" -VersionNumber "1.1.6" -Loader "neoforge" -Destination $mods
-Get-ModrinthFile -Project "entity-model-features" -VersionNumber "3.3.16-neoforge-1.21" -Loader "neoforge" -Destination $mods
-Get-ModrinthFile -Project "entitytexturefeatures" -VersionNumber "7.2.10-neoforge-1.21" -Loader "neoforge" -Destination $mods
+# Select the actual Minecraft 1.21.1 / NeoForge JAR by its exact artifact name.
+Get-ModrinthFile -Project "forgified-fabric-api" -ExpectedFilePattern '^forgified-fabric-api-0\.116\.15\+2\.3\.6\+1\.21\.1\.jar$' -Loader "neoforge" -Destination $mods
+Get-ModrinthFile -Project "cloth-config" -ExpectedFilePattern '^cloth-config-15\.0\.166-neoforge\.jar$' -Loader "neoforge" -Destination $mods
+Get-ModrinthFile -Project "player-animation-library" -ExpectedFilePattern '^PlayerAnimationLibNeoforge-1\.1\.6\+mc\.1\.21\.1\.jar$' -Loader "neoforge" -Destination $mods
+Get-ModrinthFile -Project "entity-model-features" -ExpectedFilePattern '^entity_model_features-3\.3\.16-neoforge-1\.21\.jar$' -Loader "neoforge" -Destination $mods
+Get-ModrinthFile -Project "entitytexturefeatures" -ExpectedFilePattern '^entity_texture_features-7\.2\.10-1\.21-neoforge\.jar$' -Loader "neoforge" -Destination $mods
 # Resource packs have no mod-loader field. Keep their game-version compatibility
 # check separate from the pinned NeoForge mod downloads.
 function Get-ModrinthPack([string]$Project, [string]$Destination) {
