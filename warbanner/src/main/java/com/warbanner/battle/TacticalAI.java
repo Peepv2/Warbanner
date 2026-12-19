@@ -224,8 +224,8 @@ final class TacticalAI {
         // A genuine rescue may add one fighter beyond the normal target cap, never an unlimited dogpile.
         int targetCap = cap(ratio, occ, c.unit.shielded) + (support ? 1 : 0);
         // Self-defense is urgent; a rear-rank bypass gets only one additional assignment for a blocked lane.
-        int extra = laneBypass ? 1 : (s.idleTicks > 80 && !support ? 1 : 0);
-        if (!selfDefense && load >= targetCap + extra) return Double.MAX_VALUE;
+        int extra = selfDefense || laneBypass || (s.idleTicks > 80 && !support) ? 1 : 0;
+        if (load >= targetCap + extra) return Double.MAX_VALUE;
         return dist
                 + 0.9 * load
                 + 0.35 * angleBonus(s, c)
