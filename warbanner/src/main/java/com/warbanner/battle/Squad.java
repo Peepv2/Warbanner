@@ -53,6 +53,9 @@ public class Squad {
     public BlockPos formationPathTarget;
     public int formationPathNode;
     public int formationPathRefreshAt;
+    public Vec3 formationProgressPosition;
+    public int formationProgressTick;
+    public int formationProgressNode = -1;
     public int travelWidth;             // temporary frontage while marching through a narrow passage; 0 = normal
     public int travelWidthCandidate;
     public int travelWidthCandidateTicks;
