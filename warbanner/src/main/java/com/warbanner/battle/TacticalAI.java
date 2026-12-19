@@ -258,15 +258,17 @@ final class TacticalAI {
     }
 
     /** Picks the free side of the foe (angle 0 = in front of him, PI = behind) and returns the angle. */
-    private static double pickAngle(SoldierEntity s, SoldierEntity foe, Context ctx) {
+    private static double pickAngle(SoldierEntity s, SoldierEntity foe, Context ctx, boolean allowRear) {
         double r = ringRadius(s);
         double exposure = (occupied(foe) ? 2.5 : 1.5) + (foe.unit.shielded ? 1.0 : 0.0);
         List<Vec3> claimed = ctx.claims.getOrDefault(foe.getUUID(), List.of());
-        // Attackers may use the front or either flank, but do not deliberately select
-        // a position behind an intact enemy rank. Rear access is reserved for a genuine
-        // formation break/encirclement system rather than ordinary assist pathing.
-        double[] approachAngles = {0.0, Math.PI / 4.0, -Math.PI / 4.0,
-                Math.PI / 2.0, -Math.PI / 2.0};
+        // In an even fight, use the front and flanks. With a clear numerical edge,
+        // rear-side positions become available, but flankWaypoint routes around the
+        // end of the intact rank instead of sending the helper through its back.
+        double[] approachAngles = allowRear
+                ? new double[]{0.0, Math.PI / 4.0, -Math.PI / 4.0, Math.PI / 2.0,
+                        -Math.PI / 2.0, 3.0 * Math.PI / 4.0, -3.0 * Math.PI / 4.0, Math.PI}
+                : new double[]{0.0, Math.PI / 4.0, -Math.PI / 4.0, Math.PI / 2.0, -Math.PI / 2.0};
         double bestA = 0.0, bestC = Double.MAX_VALUE;
         for (double a : approachAngles) {
             Vec3 p = ringAt(foe, a, r);
@@ -376,7 +378,7 @@ final class TacticalAI {
             }
             if (best == null) continue;
             s.assistTarget = best;
-            s.assistAngle = pickAngle(s, best, ctx);
+            s.assistAngle = pickAngle(s, best, ctx, edge >= 0.25);
             Vec3 pick = ringAt(best, s.assistAngle, ringRadius(s));
             s.assistBearing = Math.atan2(pick.z - best.getZ(), pick.x - best.getX());     // freeze it in world space
             retarget(ctx, s, best);
