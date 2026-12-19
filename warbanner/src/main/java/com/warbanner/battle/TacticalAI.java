@@ -318,7 +318,13 @@ final class TacticalAI {
                     && s.phase() != CombatState.STAGGERED
                     && s.distanceToSqr(foe) <= sq(pace.assistRadius * 2.0 + 6.0)
                     && !blocked(s, foe) && !behindIntactFormation(s, foe);
-            if (!ok) { s.assistTarget = null; s.assistVia = null; continue; }
+            if (!ok) {
+                s.assistTarget = null;
+                s.assistVia = null;
+                s.slotIndex = -1; // re-match him into the formed ranks when he returns
+                continue;
+            }
+            s.slotIndex = -1; // assisting men never own a formation slot
             SoldierEntity foe = (SoldierEntity) s.assistTarget;
             if (s.assistVia != null && (s.tickCount > s.assistViaUntil || s.distanceToSqr(s.assistVia) < 6.25))
                 s.assistVia = null;                                  // reached the end of the line (or gave up)
@@ -378,6 +384,7 @@ final class TacticalAI {
             }
             if (best == null) continue;
             s.assistTarget = best;
+            s.slotIndex = -1; // release his old rank slot while he is out supporting
             s.assistAngle = pickAngle(s, best, ctx, edge >= 0.25);
             Vec3 pick = ringAt(best, s.assistAngle, ringRadius(s));
             s.assistBearing = Math.atan2(pick.z - best.getZ(), pick.x - best.getX());     // freeze it in world space
