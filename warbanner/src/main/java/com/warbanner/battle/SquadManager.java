@@ -641,13 +641,20 @@ public class SquadManager {
         int safeWidth = 1;
         for (int width = baseWidth; width >= 1; width--) {
             List<Vec3> row = sq.formation.slots(width, sq.anchor, sq.yaw, width);
-            boolean fits = true;
-            for (Vec3 slot : row) {
-                if (!hasSafeFooting(level, reference, slot)
-                        || !hasSafeFooting(level, reference, slot.add(lookAhead.subtract(sq.anchor)))) {
-                    fits = false;
-                    break;
-                }
+            Vec3 offset = lookAhead.subtract(sq.anchor);
+            boolean fits = hasSafeFooting(level, reference, row.get(0))
+                    && hasSafeFooting(level, reference, row.get(0).add(offset));
+            if (fits && width > 1) {
+                Vec3 outer = row.get(row.size() - 1);
+                fits = hasSafeFooting(level, reference, outer)
+                        && hasSafeFooting(level, reference, outer.add(offset));
+            }
+            // The edges establish the available frontage; still check interior posts for pillars or
+            // other isolated obstructions before committing to that width.
+            for (int i = 1; fits && i < row.size() - 1; i++) {
+                Vec3 slot = row.get(i);
+                fits = hasSafeFooting(level, reference, slot)
+                        && hasSafeFooting(level, reference, slot.add(offset));
             }
             if (fits) { safeWidth = width; break; }
         }
