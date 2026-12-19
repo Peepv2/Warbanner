@@ -18,10 +18,11 @@ public class CombatEvents {
     @SubscribeEvent
     public static void onHurt(LivingIncomingDamageEvent e) {
         if (!(e.getEntity() instanceof SoldierEntity victim) || victim.level().isClientSide) return;
-        Vec3 from = e.getSource().getSourcePosition();
-        if (from == null) return;                          // fire, falling, etc.
-
         SoldierEntity attacker = e.getSource().getEntity() instanceof SoldierEntity s ? s : null;
+        Vec3 from = e.getSource().getSourcePosition();
+        // Direct melee damage may not provide a source position; keep attacker tracking reliable.
+        if (from == null && attacker != null) from = attacker.position();
+        if (from == null) return;                          // fire, falling, etc.
         if (attacker != null && attacker.team == victim.team) { e.setCanceled(true); return; }  // no friendly fire
         if (attacker != null) {
             victim.recentAttacker = attacker;
