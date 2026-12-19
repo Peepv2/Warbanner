@@ -908,6 +908,7 @@ public class SquadManager {
         Set<UUID> supportOnly = new HashSet<>();
         boolean allSettled = true;
         int fighting = 0, idling = 0, assisting = 0;
+        sq.idleWhy.clear();
         for (int i = 0; i < slots.size(); i++) {
             Vec3 p = groundAt(level, slots.get(i));
             SoldierEntity s = takeForSlot(pool, p, i);
@@ -950,6 +951,8 @@ public class SquadManager {
             s.reposition = sq.moveOrderActive || (sq.goal == null && !sq.engaged && !sq.regrouping);
             if (best == null && !threats.isEmpty() && sq.engaged) s.idleTicks += UPDATE_TICKS; else s.idleTicks = 0;
             if (best != null) fighting++; else idling++;
+            if (best == null && !threats.isEmpty() && sq.engaged)
+                sq.idleWhy.merge(TacticalAI.idleReason(s, p, threats, ctx, ratio), 1, Integer::sum);
 
             double dx = p.x - s.getX(), dy = p.y - s.getY(), dz = p.z - s.getZ();
             // A man actively holding off an immediate pursuer should not keep the entire

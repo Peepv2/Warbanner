@@ -61,6 +61,19 @@ final class Rout {
             escaping = directFallback(level, s, threats, sq, speed);
         }
 
+        // A router who has barely moved for ~10 ticks while "escaping" is shoved along the open lane directly.
+        Vec3 now = s.position();
+        if (s.fleeProgressPos != null && now.distanceToSqr(s.fleeProgressPos) < 0.25) s.fleeStill++; else s.fleeStill = 0;
+        s.fleeProgressPos = now;
+        if (escaping && s.fleeStill >= 2) {
+            Vec3 away = awayDirection(s, threats, sq);
+            double vx = away.x * 0.35, vz = away.z * 0.35;
+            if (level.noBlockCollision(s, s.getBoundingBox().expandTowards(vx * 3.0, 0.0, vz * 3.0))) {
+                s.setDeltaMovement(vx, s.getDeltaMovement().y, vz);
+                s.hurtMarked = true;
+            }
+        }
+
         if (escaping) {
             s.combatTarget = null;
             s.slot = null; // leave the normal soldier combat/movement loop while fleeing

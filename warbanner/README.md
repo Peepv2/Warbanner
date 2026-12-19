@@ -126,3 +126,16 @@ Not done: manual Rally order, commander rank/experience (leader influence uses v
 - Engagement facing is locked to the selected enemy squad until that engagement ends or the target changes. Automatic threat-facing no longer wheels an engaged formation away from its front.
 - Slot holders remain assigned to their positions during both marching and contact; replacements occur only when a holder leaves the formed ranks or dies.
 - Use `/battle debug` to see active contact lines.
+
+## Audit branch status (claude/warbanner-ai-audit, from 991b4fd)
+
+Compiles (syntax-checked only), **not tested in-game**:
+- Rear-threat response: a soldier hit in the last 1.5 s by an enemy outside his front arc turns his body to that enemy
+  (SoldierEntity.rearThreat). Slot, target choice and squad facing are untouched.
+- Router stuck fallback: a router "escaping" who has moved < 0.5 block over ~10 ticks is pushed along the open lane.
+- Diagnostics in `/battle debug` (build 4.8): "idle because: {reason=count}" per squad (no-enemy, avoiding-target,
+  behind-enemy-formation, ally-in-lane, too-far, attacker-cap, other) and "routers: moving/standing (nav idle, just hit,
+  staggered)". Use these to find the real cause before changing targeting or routing rules again.
+
+Known / open: idle men and standing routers are not yet explained by data; contact line is still a global boundary;
+no spatial grid yet (profile first).

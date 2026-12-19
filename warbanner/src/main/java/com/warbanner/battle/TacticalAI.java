@@ -186,6 +186,30 @@ final class TacticalAI {
     }
 
     /** An engaged soldier may leave his own fight only to answer a separate, nearby crisis. */
+    /**
+     * Why a man with nothing to hit has nothing to hit (diagnostic only; nothing here changes behaviour). Looks at the
+     * nearest living enemy and names the first rule that excludes him.
+     */
+    static String idleReason(SoldierEntity s, Vec3 slotPos, List<SoldierEntity> threats, Context ctx, double ratio) {
+        SoldierEntity nearest = null;
+        double nd = Double.MAX_VALUE;
+        for (SoldierEntity c : threats) {
+            if (!c.isAlive()) continue;
+            double d = s.distanceToSqr(c);
+            if (d < nd) { nd = d; nearest = c; }
+        }
+        if (nearest == null) return "no-enemy";
+        List<SoldierEntity> friendlies = s.level().getEntitiesOfClass(SoldierEntity.class,
+                s.getBoundingBox().inflate(8.0), ally -> ally != s && ally.isAlive() && ally.team == s.team);
+        if (blocked(s, nearest)) return "avoiding-target";
+        if (behindIntactFormation(s, nearest)) return "behind-enemy-formation";
+        if (friendlyBlocksLane(s, nearest, friendlies)) return "ally-in-lane";
+        double near = SoldierEntity.standOff(s.unit) + s.leash() + 0.3;
+        if (Math.sqrt(nd) > Math.max(near, 8.0)) return "too-far(" + (int) Math.sqrt(nd) + "b)";
+        if (score(s, nearest, Math.sqrt(nd), ctx, ratio) == Double.MAX_VALUE) return "attacker-cap";
+        return "other";
+    }
+
     static boolean shouldPeelForSupport(SoldierEntity s, List<SoldierEntity> threats, Context ctx) {
         // A man who was just hit must defend himself before peeling away to help another ally.
         if (s.combatTarget == null || s.assistTarget != null || isRecentAttacker(s, s.recentAttacker)) return false;

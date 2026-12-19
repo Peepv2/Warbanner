@@ -93,6 +93,8 @@ public class SoldierEntity extends PathfinderMob {
     public boolean underAttack;            // an enemy is engaging this man (refreshed each squad update)
     public SoldierEntity recentAttacker;    // last enemy soldier to land a hit; tactical AI uses this to react
     public int lastAttackedTick = -1000;
+    public Vec3 fleeProgressPos;           // where a router was one squad update ago (stuck check)
+    public int fleeStill;                  // consecutive updates a router has barely moved
     public boolean reposition;             // out of a fight: walk straight to the slot without turning to face the way he walks
     public int idleTicks;                  // ticks spent in an engaged squad with nothing to hit
     public int slotIndex = -1;             // which formation slot he held last update (keeps ranks stable)
@@ -353,6 +355,23 @@ public class SoldierEntity extends PathfinderMob {
         else if (!want && isUsingItem()) stopUsingItem();
     }
 
+    /**
+     * The enemy who landed a hit on this man in the last 1.5 s, if he is close and outside the man's front arc. Facing
+     * him is purely local: the soldier's slot, his target choice and the squad's facing are all left alone, so one man
+     * being stabbed in the back does not turn the formation or pull him out of the line.
+     */
+    private SoldierEntity rearThreat() {
+        SoldierEntity a = recentAttacker;
+        if (a == null || !a.isAlive() || a.level() != level() || a.team == team) return null;
+        int elapsed = tickCount - lastAttackedTick;
+        if (elapsed < 0 || elapsed > 30 || distanceToSqr(a) > (unit.reach + 3.0) * (unit.reach + 3.0)) return null;
+        double dx = a.getX() - getX(), dz = a.getZ() - getZ(), len = Math.sqrt(dx * dx + dz * dz);
+        if (len < 1e-3) return null;
+        double yr = yBodyRot * Mth.DEG_TO_RAD;
+        double front = (dx * -Math.sin(yr) + dz * Math.cos(yr)) / len;      // 1 = straight ahead
+        return front < 0.3 ? a : null;
+    }
+
     private void face(LivingEntity t) {
         float yaw = (float) (Mth.atan2(t.getZ() - getZ(), t.getX() - getX()) * Mth.RAD_TO_DEG) - 90f;
         setYRot(Mth.approachDegrees(getYRot(), yaw, 20f));
@@ -465,7 +484,9 @@ public class SoldierEntity extends PathfinderMob {
         } else {
             navigateToSlot(goalX, slot.y, goalZ);
         }
-        if (t != null && (!reposition || distanceToSqr(t) <= (unit.reach + 1.0) * (unit.reach + 1.0))) face(t);
+        SoldierEntity rear = rearThreat();
+        if (rear != null) face(rear);                   // someone behind / beside him just hit him: turn to him, keep his place
+        else if (t != null && (!reposition || distanceToSqr(t) <= (unit.reach + 1.0) * (unit.reach + 1.0))) face(t);
         else {                                          // turn to the formation's facing smoothly, never snap
             float y = Mth.approachDegrees(getYRot(), walkedIn && horizontal > 1.5 ? getYRot() : slotYaw, 6f);
             setYRot(y); setYBodyRot(y); setYHeadRot(y);
