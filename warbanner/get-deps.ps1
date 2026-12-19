@@ -73,8 +73,27 @@ Get-ModrinthFile -Project "cloth-config" -VersionNumber "15.0.166+neoforge" -Loa
 Get-ModrinthFile -Project "player-animation-library" -VersionNumber "1.1.6" -Loader "neoforge" -Destination $mods
 Get-ModrinthFile -Project "entity-model-features" -VersionNumber "3.3.16-neoforge-1.21" -Loader "neoforge" -Destination $mods
 Get-ModrinthFile -Project "entitytexturefeatures" -VersionNumber "7.2.10-neoforge-1.21" -Loader "neoforge" -Destination $mods
-# Resource packs have no mod-loader field and commonly publish against the 1.21.x family.
-Get-ModrinthFile -Project "fresh-animations" -GameVersion "1.21.1" -Loader "" -Destination $packs -AllowVersionFamily $true
-Get-ModrinthFile -Project "fa-player-extension" -GameVersion "1.21.1" -Loader "" -Destination $packs -AllowVersionFamily $true
+# Resource packs have no mod-loader field. Keep their game-version compatibility
+# check separate from the pinned NeoForge mod downloads.
+function Get-ModrinthPack([string]$Project, [string]$Destination) {
+    $versions = @(Invoke-RestMethod -Uri "https://api.modrinth.com/v2/project/$Project/version")
+    $version = $versions | Where-Object {
+        ($_.game_versions -contains "1.21.1" -or $_.game_versions -contains "1.21.x") -and
+        $_.version_number -notmatch '(^|[.+-])26\.' -and
+        $_.files -and $_.files.Count -gt 0
+    } | Select-Object -First 1
+    if (-not $version) {
+        throw "No Minecraft 1.21.x resource-pack release found for '$Project'."
+    }
+    $file = $version.files | Where-Object { $_.primary -and $_.url -and $_.filename } | Select-Object -First 1
+    if (-not $file) { $file = $version.files | Where-Object { $_.url -and $_.filename } | Select-Object -First 1 }
+    if (-not $file) { throw "No downloadable resource-pack file found for '$Project'." }
+
+    $output = Join-Path $Destination $file.filename
+    Invoke-WebRequest -Uri $file.url -OutFile $output
+    Write-Host "Downloaded $($file.filename)"
+}
+Get-ModrinthPack -Project "fresh-animations" -Destination $packs
+Get-ModrinthPack -Project "fa-player-extension" -Destination $packs
 
 Write-Host "Enable both packs in Options > Resource Packs. Put Player Extension above Fresh Animations."
