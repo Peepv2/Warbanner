@@ -65,11 +65,13 @@ final class FreshActionFirstPersonCompat {
     }
 
     static void setFirstPersonContext(Object env) {
-        if (!initialize(env)) return;
+        // Env.context is cleared at the start of every Fresh Action evaluation.
+        // Only define this flag for the actual local first-person body render;
+        // leave all other Fresh Action/add-on context values untouched.
+        if (!isLocalFirstPerson(env) || !initialize(env)) return;
         try {
             Object context = contextField.get(env);
-            double value = isLocalFirstPerson(env) ? 1.0D : 0.0D;
-            setNum.invoke(context, firstPersonId, value);
+            setNum.invoke(context, firstPersonId, 1.0D);
         } catch (ReflectiveOperationException ignored) {
             // Keep Fresh Action's own render path operational if its internals change.
         }
