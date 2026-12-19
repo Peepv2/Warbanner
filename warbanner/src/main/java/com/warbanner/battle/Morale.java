@@ -36,8 +36,8 @@ final class Morale {
     static final int RALLY_LOCK_TICKS = 600;             // 30 s after rallying he cannot be routed again (unless HARD_ROUT)
     static final int RECOVER_TICKS = 240;                // 12 s after rallying he only fights what is on him
     static final double SAFE_DIST = 24.0;                // no enemy this close = a fleeing man is out of danger
-    static final double PANIC_RADIUS = 8.0;             // a man breaking shakes friends within this range
-    static final double PANIC_STRENGTH = 3.5;            // morale lost by a friend standing right beside him
+    static final double PANIC_RADIUS = 10.0;             // a man breaking shakes friends within this range
+    static final double PANIC_STRENGTH = 7.0;            // morale lost by a friend standing right beside him
     static final double WITNESS_RADIUS = 8.0;            // men within this range of a death / a rout see it
     static final double LEADER_RADIUS = 14.0;            // base reach of the squad leader's influence
 
@@ -118,7 +118,7 @@ final class Morale {
             if (ctx.pressure.getOrDefault(s.getUUID(), 0) >= 2) loss += 2;   // two or more enemies on him
             if (s.staminaFrac < 0.15f) loss += 1;                              // spent
             if (isolated(s, all)) loss += 1;                                   // cut off from his friends
-            if (routersNear(s, all) >= 3) loss += 1;                           // men running all around him
+            if (routersNear(s, all) >= 2) loss += 1;                           // men running all around him
             d -= (int) Math.round(loss * susceptibility(s, lead));
             if (lead > 0.3) d += 1;                                            // the leader steadies him
             add(s, d);
