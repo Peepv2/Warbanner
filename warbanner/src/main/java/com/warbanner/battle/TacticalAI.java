@@ -509,7 +509,8 @@ final class TacticalAI {
         double edge = Mth.clamp((ratio - 1.0) / 1.0, 0.0, 1.0);
         double fraction = pace.freeFraction + (1.0 - pace.freeFraction) * 0.5 * edge;
         int maxFree = sq.hold ? Math.max(1, squadSize / 5)
-                : (int) Math.ceil(squadSize * fraction * Mth.clamp(avgStamina * 1.5f, 0.3f, 1.0f));
+                : Math.min((int) Math.ceil(squadSize * fraction * Mth.clamp(avgStamina * 1.5f, 0.3f, 1.0f)),
+                        Math.max(1, squadSize / 3)); // keep at least two-thirds of the squad in its main ranks
         int budget = Math.min(MAX_NEW_ASSISTS, maxFree - alreadyFree);
         if (budget <= 0) return;
 
