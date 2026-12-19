@@ -305,7 +305,7 @@ public class SquadManager {
             if (sq.goal != null) sq.settled = false;
 
             // wheel to face men who are hitting the flank or rear
-            if (!sq.hold && !sq.engaged && sq.goal == null) {
+            if (!sq.hold && !sq.engaged && !sq.moveOrderActive && sq.goal == null) {
                 float heading = TacticalAI.threatHeading(sq, threats, sq.centroid);
                 if (!Float.isNaN(heading) && Math.abs(Mth.wrapDegrees(heading - sq.yaw)) > 55f)
                     sq.yaw = Mth.approachDegrees(sq.yaw, heading, Math.min(4f, turnRate(sq, mine.size(), eff)));
