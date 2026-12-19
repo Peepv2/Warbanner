@@ -341,7 +341,11 @@ final class TacticalAI {
         double[] approachAngles = useRear
                 ? new double[]{0.0, Math.PI / 4.0, -Math.PI / 4.0, Math.PI / 2.0,
                         -Math.PI / 2.0, 3.0 * Math.PI / 4.0, -3.0 * Math.PI / 4.0, Math.PI}
-                : new double[]{0.0, Math.PI / 4.0, -Math.PI / 4.0, Math.PI / 2.0, -Math.PI / 2.0};
+                : intactRank
+                    // Direct attackers already occupy the front. Put the limited support pair on
+                    // opposite flanks instead of filling every angle around one defender.
+                    ? new double[]{Math.PI / 2.0, -Math.PI / 2.0}
+                    : new double[]{0.0, Math.PI / 4.0, -Math.PI / 4.0, Math.PI / 2.0, -Math.PI / 2.0};
         double bestA = 0.0, bestC = Double.MAX_VALUE;
         for (double a : approachAngles) {
             Vec3 p = ringAt(foe, a, r);
