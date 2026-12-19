@@ -221,6 +221,17 @@ final class TacticalAI {
             }
             if (sc < bs) { bs = sc; best = c; }
         }
+        // Target selection needs hysteresis: a moving front, a temporary crowding block, or
+        // a one-update lane change should not make a soldier drop a perfectly valid opponent.
+        // Keep his current foe slightly beyond the normal acquisition leash, but never chase
+        // indefinitely or retain a target that has become invalid / deliberately avoided.
+        if (best == null && s.combatTarget instanceof SoldierEntity current
+                && current.isAlive() && current.team != s.team && threats.contains(current)
+                && !blocked(s, current) && !behindIntactFormation(s, current)) {
+            double currentDistance = Math.sqrt(Math.min(current.distanceToSqr(slotPos), current.distanceToSqr(s)));
+            double retainRange = Math.max(near + 3.0, Formation.SPACING * 5.0);
+            if (currentDistance <= retainRange) best = current;
+        }
         return best;
     }
 
