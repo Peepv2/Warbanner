@@ -644,7 +644,11 @@ public class SquadManager {
 
         long lagging = mine.stream().filter(s -> s.assistTarget == null && s.slot != null
                 && s.distanceToSqr(s.slot) > tetherDist(pace) * tetherDist(pace)).count();
-        if (lagging > mine.size() * tetherFrac(pace)) return;   // let the ranks close up (a charge barely waits)
+        // A manually ordered march should not let a small squad leave one straggler far
+        // behind. The old strict comparison tolerated exactly one lagging man in a 4-man
+        // walking formation, so the anchor kept advancing while that soldier fell further back.
+        double laggingLimit = mine.size() * tetherFrac(pace);
+        if (sq.moveOrderActive ? lagging >= laggingLimit : lagging > laggingLimit) return;
 
         Vec3 waypoint = formationWaypoint(level, sq, mine);
         if (waypoint == null) return;                           // no safe route yet; retry without driving into the obstacle
