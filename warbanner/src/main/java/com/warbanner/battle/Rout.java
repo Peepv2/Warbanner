@@ -31,7 +31,7 @@ final class Rout {
     private Rout() {}
 
     static void flee(ServerLevel level, SoldierEntity s, List<SoldierEntity> threats, Squad sq) {
-        s.assistTarget = null; s.assistVia = null; s.slot = null;
+        s.assistTarget = null; s.assistVia = null; s.slot = null; s.reposition = false;
         pickGoal(level, s, threats, sq);
 
         double speed = s.tickCount - s.routStart < ADRENALINE_TICKS ? ADRENALINE_SPEED
@@ -192,6 +192,14 @@ final class Rout {
             stuck = s.lastFleePos != null && s.position().distanceToSqr(s.lastFleePos) < 2.25;
             s.lastFleePos = s.position();
             s.lastFleeCheck = s.tickCount;
+        }
+        if (stuck) {
+            // Stop retrying the same unreachable navigation path. The caller will use the checked
+            // short-step escape steering immediately, then plan another route after a brief delay.
+            s.getNavigation().stop();
+            s.fleeGoal = null;
+            s.fleeRepath = s.tickCount + 10;
+            return;
         }
         if (s.fleeGoal == null && s.tickCount < s.fleeRepath) return;
         if (s.fleeGoal != null && !arrived && !stuck && s.tickCount < s.fleeRepath) return;
