@@ -157,7 +157,24 @@ final class TacticalAI {
 
     /** The assist system reserves the spot a man is travelling to, not the rank position he is leaving. */
     private static void retarget(Context ctx, SoldierEntity s, LivingEntity t, Vec3 claimPosition) {
-        if (s.combatTarget == t) return;
+        if (s.combatTarget == t) {
+            // A soldier can keep the same opponent while changing from a rank position to an assist ring.
+            // Move his reservation in that case too, or the old position and new position both stay claimed.
+            if (t != null && claimPosition.distanceToSqr(s.position()) > 1.0e-4) {
+                List<Vec3> claims = ctx.claims.get(t.getUUID());
+                if (claims != null && !claims.isEmpty()) {
+                    int nearest = 0;
+                    double nearestDistance = Double.MAX_VALUE;
+                    for (int i = 0; i < claims.size(); i++) {
+                        double distance = claims.get(i).distanceToSqr(s.position());
+                        if (distance < nearestDistance) { nearestDistance = distance; nearest = i; }
+                    }
+                    if (nearestDistance <= 4.0) claims.remove(nearest);
+                    claims.add(claimPosition);
+                }
+            }
+            return;
+        }
         if (s.combatTarget != null) {
             UUID oldId = s.combatTarget.getUUID();
             ctx.loads.merge(oldId, -1, Integer::sum);
