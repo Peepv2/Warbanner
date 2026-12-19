@@ -94,20 +94,64 @@ final class TacticalAI {
         return s.avoidTarget != null && s.tickCount < s.avoidUntil && s.avoidTarget.equals(c.getUUID());
     }
 
-    /** True when one of our own soldiers physically occupies the attack lane to this foe. */
-    private static boolean friendlyBlocksLane(SoldierEntity s, SoldierEntity foe, List<SoldierEntity> friendlies) {
+    /** Returns the nearest friendly physically occupying the attack lane to this foe. */
+    private static SoldierEntity laneBlocker(SoldierEntity s, SoldierEntity foe, List<SoldierEntity> friendlies) {
         double dx = foe.getX() - s.getX(), dz = foe.getZ() - s.getZ();
         double lengthSq = dx * dx + dz * dz;
-        if (lengthSq < 1.0e-4) return false;
+        if (lengthSq < 1.0e-4) return null;
+        SoldierEntity blocker = null;
+        double nearest = Double.MAX_VALUE;
         for (SoldierEntity ally : friendlies) {
             if (ally == s || !ally.isAlive() || Math.abs(ally.getY() - s.getY()) > 1.25) continue;
             double ax = ally.getX() - s.getX(), az = ally.getZ() - s.getZ();
             double along = (ax * dx + az * dz) / lengthSq;
             if (along <= 0.15 || along >= 0.9) continue;
             double sideX = ax - dx * along, sideZ = az - dz * along;
-            if (sideX * sideX + sideZ * sideZ < 0.55 * 0.55) return true;
+            double sideSq = sideX * sideX + sideZ * sideZ;
+            if (sideSq >= 0.55 * 0.55) continue;
+            double distance = along * along * lengthSq;
+            if (distance < nearest) { nearest = distance; blocker = ally; }
         }
-        return false;
+        return blocker;
+    }
+
+    /** True when one of our own soldiers physically occupies the attack lane to this foe. */
+    private static boolean friendlyBlocksLane(SoldierEntity s, SoldierEntity foe, List<SoldierEntity> friendlies) {
+        return laneBlocker(s, foe, friendlies) != null;
+    }
+
+    /**
+     * A rear-rank soldier steps around the ally blocking his approach, then resumes the normal
+     * attack ring. Choose the clearer side so he does not just walk into another teammate.
+     */
+    private static Vec3 allyBypassWaypoint(SoldierEntity s, SoldierEntity foe, SoldierEntity blocker,
+                                           List<SoldierEntity> friendlies, UnaryOperator<Vec3> ground) {
+        double dx = foe.getX() - s.getX(), dz = foe.getZ() - s.getZ();
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length < 1.0e-3) return null;
+        double ux = dx / length, uz = dz / length;
+        double sideX = -uz, sideZ = ux;
+        double along = ((blocker.getX() - s.getX()) * dx + (blocker.getZ() - s.getZ()) * dz)
+                / (length * length);
+        double forward = Math.min(1.8, Math.max(0.7, (1.0 - along) * length + 0.5));
+        Vec3 best = null;
+        double bestCost = Double.MAX_VALUE;
+        for (double side : new double[]{1.0, -1.0}) {
+            Vec3 p = ground.apply(new Vec3(blocker.getX() + ux * forward + sideX * side * 1.2,
+                    blocker.getY(), blocker.getZ() + uz * forward + sideZ * side * 1.2));
+            if (Math.abs(p.y - s.getY()) > 1.6) continue;
+            Vec3 delta = p.subtract(s.position());
+            if (!s.level().noCollision(s, s.getBoundingBox().move(delta.x, delta.y, delta.z))) continue;
+            double clearance = Double.MAX_VALUE;
+            for (SoldierEntity ally : friendlies) {
+                if (ally == s || ally == blocker || !ally.isAlive()) continue;
+                clearance = Math.min(clearance, p.distanceToSqr(ally.position()));
+            }
+            double crowdPenalty = clearance < 2.25 ? (2.25 - clearance) * 4.0 : 0.0;
+            double cost = Math.sqrt(s.distanceToSqr(p)) + crowdPenalty;
+            if (cost < bestCost) { bestCost = cost; best = p; }
+        }
+        return best;
     }
 
     /** Prevent routine attacks through the rear of an intact enemy formation; exposed flanks remain valid. */
@@ -163,17 +207,23 @@ final class TacticalAI {
         return score(s, c, dist, ctx, ratio, false);
     }
 
-    /** A recent attacker may exceed the normal cap briefly: this is self-defense, not a dogpile assignment. */
+    /** A recent hit or a blocked rear-rank approach may use one controlled attacker-cap exception. */
     private static double score(SoldierEntity s, SoldierEntity c, double dist, Context ctx, double ratio,
                                 boolean selfDefense) {
+        return score(s, c, dist, ctx, ratio, selfDefense, false);
+    }
+
+    private static double score(SoldierEntity s, SoldierEntity c, double dist, Context ctx, double ratio,
+                                boolean selfDefense, boolean laneBypass) {
         boolean occ = occupied(c);
         boolean mine = c == s.combatTarget || c == s.assistTarget;
         boolean support = defendingAlly(s, c, ctx);
         int load = ctx.loads.getOrDefault(c.getUUID(), 0) - (mine ? 1 : 0);
         // A genuine rescue may add one fighter beyond the normal target cap, never an unlimited dogpile.
         int targetCap = cap(ratio, occ, c.unit.shielded) + (support ? 1 : 0);
-        // Self-defense from a recent landed hit is the one exception to attacker caps.
-        if (!selfDefense && load >= targetCap + (s.idleTicks > 80 && !support ? 1 : 0)) return Double.MAX_VALUE;
+        // Self-defense is urgent; a rear-rank bypass gets only one additional assignment for a blocked lane.
+        int extra = laneBypass ? 1 : (s.idleTicks > 80 && !support ? 1 : 0);
+        if (!selfDefense && load >= targetCap + extra) return Double.MAX_VALUE;
         return dist
                 + 0.9 * load
                 + 0.35 * angleBonus(s, c)
@@ -441,6 +491,15 @@ final class TacticalAI {
             }
             if (s.assistVia != null && (s.tickCount > s.assistViaUntil || s.distanceToSqr(s.assistVia) < 6.25))
                 s.assistVia = null;                                  // reached the end of the line (or gave up)
+            if (s.assistVia == null) {
+                List<SoldierEntity> friendlies = s.level().getEntitiesOfClass(SoldierEntity.class,
+                        s.getBoundingBox().inflate(8.0), ally -> ally != s && ally.isAlive() && ally.team == s.team);
+                SoldierEntity blocker = laneBlocker(s, foe, friendlies);
+                if (blocker != null) {
+                    s.assistVia = allyBypassWaypoint(s, foe, blocker, friendlies, ground);
+                    if (s.assistVia != null) s.assistViaUntil = s.tickCount + 100;
+                }
+            }
             Vec3 p = s.assistVia != null ? s.assistVia : ground.apply(ringWorld(foe, s.assistBearing, ringRadius(s)));
             s.slot = p;
             s.slotYaw = (float) (Mth.atan2(-(foe.getX() - p.x), foe.getZ() - p.z) * Mth.RAD_TO_DEG);
@@ -484,16 +543,23 @@ final class TacticalAI {
             double reachR = radius * (s.idleTicks > 80 ? 1.5 : 1.0);
             if (nearest.get(s) > reachR * reachR) continue;        // too far for this man (restless men look farther)
             SoldierEntity best = null;
+            SoldierEntity bestBlocker = null;
             double bs = Double.MAX_VALUE;
             boolean peelingForSupport = supportOnly.contains(s.getUUID());
+            List<SoldierEntity> friendlies = s.level().getEntitiesOfClass(SoldierEntity.class,
+                    s.getBoundingBox().inflate(8.0), ally -> ally != s && ally.isAlive() && ally.team == s.team);
             for (SoldierEntity c : threats) {
                 if (!c.isAlive() || blocked(s, c) || behindIntactFormation(s, c)
                         || (peelingForSupport && !defendingAlly(s, c, ctx))
                         || (sq.hold && !defendingAlly(s, c, ctx))) continue;
                 double d = Math.sqrt(s.distanceToSqr(c));
                 if (d > reachR) continue;
-                double sc = score(s, c, d, ctx, ratio);
-                if (sc < bs) { bs = sc; best = c; }
+                SoldierEntity blocker = laneBlocker(s, c, friendlies);
+                boolean laneBypass = blocker != null;
+                double sc = score(s, c, d, ctx, ratio, false, laneBypass);
+                // A blocked target is worth approaching from another angle when the normal lane is occupied.
+                if (laneBypass) sc -= 1.0;
+                if (sc < bs) { bs = sc; best = c; bestBlocker = blocker; }
             }
             if (best == null) continue;
             s.assistTarget = best;
@@ -505,7 +571,10 @@ final class TacticalAI {
             retarget(ctx, s, best, p);
             // when we outnumber them, a man who has to reach the far side of his foe walks round the end of the enemy
             // line instead of pushing through it
-            s.assistVia = !sq.hold && edge >= 0.25 ? flankWaypoint(s, best, s.assistAngle, threats, ground) : null;
+            s.assistVia = bestBlocker != null
+                    ? allyBypassWaypoint(s, best, bestBlocker, friendlies, ground) : null;
+            if (s.assistVia == null && !sq.hold && edge >= 0.25)
+                s.assistVia = flankWaypoint(s, best, s.assistAngle, threats, ground);
             s.assistViaUntil = s.tickCount + 200;
             Vec3 goal = s.assistVia != null ? s.assistVia : p;
             s.slot = goal;
