@@ -142,6 +142,7 @@ public class OrderHandler {
                         // Charge supersedes a previous move/reform order and commits the squad to its target.
                         s.attackTarget = foe.id;
                         s.moveOrderActive = false;
+                        s.regrouping = false;
                         s.goal = null;
                         clearMarchState(p, s);
                         s.goalYaw = Float.NaN;
