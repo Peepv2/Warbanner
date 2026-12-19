@@ -162,7 +162,7 @@ final class TacticalAI {
                 + 0.9 * load
                 + 0.35 * angleBonus(s, c)
                 - (attackingPressured(c, ctx) ? 2.2 : 0.0)
-                - (c.combatTarget == s ? 1.5 : 0.0)            // hit back at whoever is hitting me
+                - (c.combatTarget == s ? 3.0 : 0.0)            // strongly prefer returning to an enemy already engaging this soldier
                 - (support ? 3.0 : 0.0)                       // reinforce an ally under pressure
                 - (mine ? 2.0 : 0.0);                          // retain a valid target unless another foe is clearly better
     }
@@ -266,6 +266,12 @@ final class TacticalAI {
             double allowed = recovering ? limit : localThreat ? Math.max(limit, localRadius) : limit;
             if (d > allowed) continue;
             double sc = score(s, c, d, ctx, ratio);
+            // Prefer taking an available opponent over redirecting into an active duel.
+            // This is a soft preference, not a restriction: a soldier may still join that fight
+            // when the lane, pressure, or lack of alternatives makes it the right decision.
+            if (!defending && c.combatTarget instanceof SoldierEntity engaged
+                    && engaged != s && engaged.team == s.team && occupied(c))
+                sc += c == s.combatTarget ? 0.0 : 3.5;
             // During a formed engagement, prefer the enemy in this soldier's own frontage lane.
             // This keeps the line distributed across its width instead of letting nearby men drift
             // toward the same attractive target in the centre. Rescue/intercept targets still use
