@@ -42,4 +42,40 @@ public abstract class KccCombatAnimationMixin {
         LocalPlayer player = Minecraft.getInstance().player;
         if (player == null || !CombatModeState.isActive(player.getUUID())) ci.cancel();
     }
+
+    @Inject(
+            method = "playAttackTransitionPreview(Lcom/kingdomcomecombat/combat/CombatDirection;)V",
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false,
+            require = 0
+    )
+    private static void warbanner$requireModeForAttackPreview(CombatDirection direction, CallbackInfo ci) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || !CombatModeState.isActive(player.getUUID())) ci.cancel();
+    }
+
+    @Inject(
+            method = "playBlock(ILcom/kingdomcomecombat/combat/CombatDirection;)V",
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false,
+            require = 0
+    )
+    private static void warbanner$requireModeForBlock(int blockType, CombatDirection direction, CallbackInfo ci) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || !CombatModeState.isActive(player.getUUID())) ci.cancel();
+    }
+
+    @Inject(
+            method = "playStance(Lcom/kingdomcomecombat/combat/CombatDirection;)V",
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false,
+            require = 0
+    )
+    private static void warbanner$requireModeForStance(CombatDirection direction, CallbackInfo ci) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || !CombatModeState.isActive(player.getUUID())) ci.cancel();
+    }
 }
