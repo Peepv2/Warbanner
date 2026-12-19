@@ -69,10 +69,12 @@ final class TacticalAI {
 
     /** Max friends on one foe: grows with our numerical edge; a distracted or shielded foe takes one more. */
     static int cap(double ratio, boolean occupied, boolean shielded) {
-        int base = ratio >= 2.5 ? 4 : ratio >= 1.5 ? 3 : 2;
-        if (occupied) base++;
-        if (shielded) base++;
-        return Math.min(5, base);
+        // Keep even fights distributed: one assigned attacker per foe at parity, two when
+        // we have a clear edge, and three only when we substantially outnumber them.
+        int base = ratio >= 2.5 ? 3 : ratio >= 1.5 ? 2 : 1;
+        if (occupied && ratio >= 1.5) base++;
+        if (shielded && ratio >= 2.5) base++;
+        return Math.min(4, base);
     }
 
     /** Negative = attractive: rear -4, flank -2, front 0 (+3 straight into a shield). */
@@ -196,9 +198,13 @@ final class TacticalAI {
         double r = ringRadius(s);
         double exposure = (occupied(foe) ? 2.5 : 1.5) + (foe.unit.shielded ? 1.0 : 0.0);
         List<Vec3> claimed = ctx.claims.getOrDefault(foe.getUUID(), List.of());
-        double bestA = Math.PI, bestC = Double.MAX_VALUE;
-        for (int i = 0; i < 8; i++) {
-            double a = i * Math.PI / 4.0;
+        // Attackers may use the front or either flank, but do not deliberately select
+        // a position behind an intact enemy rank. Rear access is reserved for a genuine
+        // formation break/encirclement system rather than ordinary assist pathing.
+        double[] approachAngles = {0.0, Math.PI / 4.0, -Math.PI / 4.0,
+                Math.PI / 2.0, -Math.PI / 2.0};
+        double bestA = 0.0, bestC = Double.MAX_VALUE;
+        for (double a : approachAngles) {
             Vec3 p = ringAt(foe, a, r);
             double cost = exposure * Math.cos(a) + 0.2 * Math.sqrt(s.distanceToSqr(p));
             for (Vec3 q : claimed) if (q.distanceToSqr(p) < 2.25) cost += 5.0;   // keep 1.5 blocks apart
