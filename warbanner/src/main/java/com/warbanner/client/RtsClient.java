@@ -1,6 +1,7 @@
 package com.warbanner.client;
 
 import com.warbanner.WarBanner;
+import com.kingdomcomecombat.client.animation.CombatAnimationClient;
 import com.warbanner.battle.CombatModeState;
 import com.warbanner.net.CombatModePayload;
 import net.minecraft.client.Minecraft;
@@ -47,6 +48,7 @@ public class RtsClient {
                 }
                 boolean enabled = !CombatModeState.isActive(mc.player.getUUID());
                 CombatModeState.set(mc.player.getUUID(), enabled);
+                if (!enabled) CombatAnimationClient.exitCombatPose();
                 PacketDistributor.sendToServer(new CombatModePayload(enabled));
                 mc.player.displayClientMessage(Component.literal("WarBanner combat mode " + (enabled ? "enabled" : "disabled")), true);
             }
