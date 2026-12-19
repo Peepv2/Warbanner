@@ -77,8 +77,10 @@ public class CommandBatonItem extends Item {
                 sq.travelWidth = 0;
                 sq.travelWidthCandidate = 0;
                 sq.travelWidthCandidateTicks = 0;
-                for (UUID id : sq.members) {
-                    if (player.level().getEntity(id) instanceof SoldierEntity soldier) soldier.slotIndex = -1;
+                if (player instanceof ServerPlayer serverPlayer) {
+                    for (UUID id : sq.members) {
+                        if (serverPlayer.serverLevel().getEntity(id) instanceof SoldierEntity soldier) soldier.slotIndex = -1;
+                    }
                 }
                 player.displayClientMessage(Component.literal("Squad #" + sq.id + ": " + sq.formation.name().toLowerCase()), true);
                 return InteractionResultHolder.success(stack);
