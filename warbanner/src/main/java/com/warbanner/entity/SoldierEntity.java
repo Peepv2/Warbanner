@@ -98,6 +98,8 @@ public class SoldierEntity extends PathfinderMob {
     public int moveDelay;                  // reaction time after a new order, in ticks (set by OrderHandler)
     private final float gait = 0.94f + (getUUID().hashCode() & 0xFF) / 255.0f * 0.12f;   // each man walks a touch differently
     private final float formationTurnRate = 3.4f + ((getUUID().hashCode() >>> 8) & 0xFF) / 255.0f * 2.6f; // varied turn pace
+    private final float formationTurnAcceleration = 0.22f + ((getUUID().hashCode() >>> 16) & 0xFF) / 255.0f * 0.42f;
+    private float formationTurnVelocity;
     private final int lookPhase = getUUID().hashCode() & 0x3FF;                  // offset for idle head glances
     public boolean reposition;             // out of a fight: walk straight to the slot without turning to face the way he walks
     public int idleTicks;                  // ticks spent in an engaged squad with nothing to hit
@@ -384,7 +386,20 @@ public class SoldierEntity extends PathfinderMob {
         return front < 0.3 ? a : null;
     }
 
+    private float formationTurnStep(float targetYaw) {
+        float delta = Mth.wrapDegrees(targetYaw - getYRot());
+        float desired = Mth.clamp(delta * 0.20f, -formationTurnRate, formationTurnRate);
+        formationTurnVelocity += Mth.clamp(desired - formationTurnVelocity,
+                -formationTurnAcceleration, formationTurnAcceleration);
+        if (Math.abs(delta) <= Math.abs(formationTurnVelocity)) {
+            formationTurnVelocity = 0.0f;
+            return delta;
+        }
+        return formationTurnVelocity;
+    }
+
     private void face(LivingEntity t) {
+        formationTurnVelocity = 0.0f;
         float yaw = (float) (Mth.atan2(t.getZ() - getZ(), t.getX() - getX()) * Mth.RAD_TO_DEG) - 90f;
         setYRot(Mth.approachDegrees(getYRot(), yaw, 20f));
         setYBodyRot(getYRot());
@@ -501,8 +516,10 @@ public class SoldierEntity extends PathfinderMob {
         if (rear != null) face(rear);                   // someone behind / beside him just hit him: turn to him, keep his place
         else if (t != null && (!reposition || distanceToSqr(t) <= (unit.reach + 1.0) * (unit.reach + 1.0))) face(t);
         else {                                          // turn to the formation's facing smoothly, never snap
-            float targetYaw = walkedIn && horizontal > 1.5 ? getYRot() : slotYaw;
-            float y = Mth.approachDegrees(getYRot(), targetYaw, formationTurnRate);
+            boolean keepHeadingWhileWalking = walkedIn && horizontal > 1.5;
+            if (keepHeadingWhileWalking) formationTurnVelocity = 0.0f;
+            float targetYaw = keepHeadingWhileWalking ? getYRot() : slotYaw;
+            float y = getYRot() + formationTurnStep(targetYaw);
             setYRot(y);
             setYBodyRot(y);
             setYHeadRot(Mth.approachDegrees(getYHeadRot(), targetYaw, formationTurnRate * 1.65f));
