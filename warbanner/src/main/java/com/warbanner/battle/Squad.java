@@ -2,6 +2,8 @@ package com.warbanner.battle;
 
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -47,6 +49,10 @@ public class Squad {
     public Vec3 goal;                   // where the anchor is marching to (null = arrived)
     public float goalYaw = Float.NaN;   // facing to take up on arrival (NaN = keep heading)
     public boolean moveOrderActive;     // explicit player move: reach the new slots before resuming normal engagement
+    public Path formationPath;           // shared route for the formation anchor, not an individual soldier
+    public BlockPos formationPathTarget;
+    public int formationPathNode;
+    public int formationPathRefreshAt;
 
     public int effectiveWidth() { return width > 0 ? width : formation.defaultWidth(); }
 
