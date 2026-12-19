@@ -40,10 +40,13 @@ public class RtsClient {
                 CombatModeState.set(playerId, false);
             }
 
-            // KCC's middle-mouse Hard Lock and Tab Soft Lock (free mode) are both valid combat modes.
-            boolean kccLockMode = LockOnState.locked
-                    && (LockOnState.isHardLocked() || LockOnState.isSoftLocked());
-            boolean combatActive = WarBanner.kingdomCombat() && kccLockMode;
+            // KCC is optional. Only touch its classes when the mod is actually loaded.
+            // Both middle-mouse Hard Lock and Tab Soft Lock (free mode) are valid combat modes.
+            boolean combatActive = false;
+            if (WarBanner.kingdomCombat()) {
+                combatActive = LockOnState.locked
+                        && (LockOnState.isHardLocked() || LockOnState.isSoftLocked());
+            }
             if (CombatModeState.isActive(playerId) != combatActive) {
                 CombatModeState.set(playerId, combatActive);
                 PacketDistributor.sendToServer(new CombatModePayload(combatActive));
