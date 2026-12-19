@@ -153,6 +153,32 @@ public class SquadManager {
         return best;
     }
 
+    /** Aim a charge at the densest nearby pocket of the target squad, not its geometric center. */
+    private static Vec3 enemyConcentration(List<SoldierEntity> enemies, Vec3 fallback) {
+        if (enemies == null || enemies.isEmpty()) return fallback;
+        final double radiusSqr = 9.0 * 9.0;
+        SoldierEntity seed = null;
+        int most = 0;
+        for (SoldierEntity candidate : enemies) {
+            int nearby = 0;
+            for (SoldierEntity other : enemies)
+                if (candidate.distanceToSqr(other) <= radiusSqr) nearby++;
+            if (nearby > most) {
+                most = nearby;
+                seed = candidate;
+            }
+        }
+        if (seed == null || most <= 1) return fallback;
+        double x = 0, y = 0, z = 0;
+        int count = 0;
+        for (SoldierEntity other : enemies) {
+            if (seed.distanceToSqr(other) > radiusSqr) continue;
+            x += other.getX(); y += other.getY(); z += other.getZ();
+            count++;
+        }
+        return count == 0 ? fallback : new Vec3(x / count, y / count, z / count);
+    }
+
     private static final int UPDATE_TICKS = 5;
 
     /** How far behind his place a man may be before the formation waits for him, and how many such men it tolerates. */
@@ -282,21 +308,22 @@ public class SquadManager {
             Pace eff = resolvePace(sq, mine);
             float avgStamina = sq.staminaPct / 100f;
 
-            double dist = hasTarget ? Math.sqrt(tsq.anchor.subtract(sq.anchor).horizontalDistanceSqr()) : 0;
+            Vec3 enemyFocus = hasTarget ? enemyConcentration(enemies, tsq.anchor) : null;
+            double dist = hasTarget ? Math.sqrt(enemyFocus.subtract(sq.anchor).horizontalDistanceSqr()) : 0;
             boolean continuingEngagement = hasTarget && sq.engaged && sq.engagedTarget == tsq.id;
             double engageLimit = MARCH_RADIUS + (continuingEngagement ? 6.0 : 0.0);
             if (hasTarget && dist <= engageLimit) {
                 sq.goal = null;
-                advanceLine(level, sq, mine, tsq, enemies, eff);   // ENGAGE: the whole formation closes, ranks intact
+                advanceLine(level, sq, mine, tsq, enemies, enemyFocus, eff);   // ENGAGE: close on the densest enemy pocket
             } else {
                 sq.engaged = false;
                 sq.engagedTarget = 0;
-                if (hasTarget) {                           // MARCH: advance in formation toward the enemy
-                    Vec3 dir = tsq.anchor.subtract(sq.anchor);
+                if (hasTarget) {                           // MARCH: advance in formation toward the densest enemy pocket
+                    Vec3 dir = enemyFocus.subtract(sq.anchor);
                     double len = Math.sqrt(dir.horizontalDistanceSqr());
                     if (len > 1) {
                         dir = new Vec3(dir.x / len, 0, dir.z / len);
-                        sq.goal = tsq.anchor.subtract(dir.scale(16));
+                        sq.goal = enemyFocus.subtract(dir.scale(16));
                         sq.goalYaw = (float) (Mth.atan2(-dir.x, dir.z) * Mth.RAD_TO_DEG);
                     }
                 }
@@ -475,8 +502,8 @@ public class SquadManager {
     }
 
     /** Creeps the front rank forward until it reaches the enemy, keeping the shape. */
-    private static void advanceLine(ServerLevel level, Squad sq, List<SoldierEntity> mine, Squad tsq, List<SoldierEntity> enemies, Pace pace) {
-        Vec3 to = tsq.anchor.subtract(sq.anchor);
+    private static void advanceLine(ServerLevel level, Squad sq, List<SoldierEntity> mine, Squad tsq, List<SoldierEntity> enemies, Vec3 enemyFocus, Pace pace) {
+        Vec3 to = enemyFocus.subtract(sq.anchor);
         float wanted = to.horizontalDistanceSqr() > 1 ? (float) (Mth.atan2(-to.x, to.z) * Mth.RAD_TO_DEG) : sq.yaw;
 
         if (!sq.engaged || sq.engagedTarget != tsq.id) {  // lock the front's bearing for this engagement
@@ -502,7 +529,7 @@ public class SquadManager {
             if (Math.abs(ex * lx + ez * lz) <= half && ahead > -1.0) gap = Math.min(gap, ahead);
         }
         if (gap == Double.MAX_VALUE)
-            gap = (tsq.anchor.x - sq.anchor.x) * fx + (tsq.anchor.z - sq.anchor.z) * fz;
+            gap = (enemyFocus.x - sq.anchor.x) * fx + (enemyFocus.z - sq.anchor.z) * fz;
 
         // men out on assist missions are not "behind": only the ranks themselves have to be closed up
         long lagging = mine.stream().filter(s -> s.assistTarget == null && s.slot != null
