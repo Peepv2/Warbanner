@@ -236,7 +236,7 @@ public class SquadManager {
                 sq.attackTarget = 0; sq.settled = false; sq.goal = null;
                 if (!sq.engaged) sq.anchor = sq.centroid;      // an engaged line reforms where it stands
             }
-            if (!sq.regrouping && sq.attackTarget == 0 && sq.settled && sq.goal == null && !sq.hold) {   // idle squads defend themselves
+            if (!sq.regrouping && !sq.moveOrderActive && sq.attackTarget == 0 && sq.settled && sq.goal == null && !sq.hold) {   // idle squads defend themselves
                 Squad near = nearestEnemySquad(sq, ENGAGE_RADIUS);
                 if (near != null) sq.attackTarget = near.id;
             }
@@ -391,6 +391,7 @@ public class SquadManager {
         sq.hold = false;
         sq.regroupPace = sq.pace;
         sq.regrouping = true;
+        sq.moveOrderActive = false;
         sq.anchor = sq.centroid;
         sq.goal = retreat;
         sq.goalYaw = (float) (Mth.atan2(-away.x, away.z) * Mth.RAD_TO_DEG);
@@ -528,7 +529,11 @@ public class SquadManager {
             TacticalAI.watchStare(s, ctx);
         }
 
-        List<SoldierEntity> free = sq.regrouping ? new ArrayList<>() : TacticalAI.keepAssists(sq, mine, ctx, pace, ground);
+        if (sq.moveOrderActive) {
+            for (SoldierEntity s : mine) { s.assistTarget = null; s.assistVia = null; }
+        }
+        List<SoldierEntity> free = (sq.regrouping || sq.moveOrderActive)
+                ? new ArrayList<>() : TacticalAI.keepAssists(sq, mine, ctx, pace, ground);
         List<SoldierEntity> formed = new ArrayList<>(mine);
         formed.removeAll(free);
 
@@ -552,7 +557,9 @@ public class SquadManager {
             // Do not let the whole squad turn around and re-engage at range.
             List<SoldierEntity> immediateThreats = sq.regrouping
                     ? threats.stream().filter(c -> c.distanceToSqr(s) <= (s.unit.reach + 1.5) * (s.unit.reach + 1.5)).toList()
-                    : threats;
+                    : sq.moveOrderActive
+                        ? threats.stream().filter(c -> c.distanceToSqr(s) <= 64.0).toList()
+                        : threats;
             SoldierEntity best = TacticalAI.pickDirect(s, p, immediateThreats, ctx, ratio);
             if (sq.regrouping) {
                 s.assistTarget = null;
@@ -560,7 +567,7 @@ public class SquadManager {
             }
             TacticalAI.retarget(ctx, s, best);
             if (best == null) idle.add(s);
-            s.reposition = sq.goal == null && !sq.engaged && !sq.regrouping;   // plain walk-in only outside a fight
+            s.reposition = sq.moveOrderActive || (sq.goal == null && !sq.engaged && !sq.regrouping);
             if (best == null && !threats.isEmpty() && sq.engaged) s.idleTicks += UPDATE_TICKS; else s.idleTicks = 0;
             if (best != null) fighting++; else idling++;
 
@@ -572,11 +579,12 @@ public class SquadManager {
             drive(s, p);
         }
 
-        if (!sq.regrouping)
+        if (!sq.regrouping && !sq.moveOrderActive)
             TacticalAI.startAssists(sq, idle, threats, ctx, pace, avgStamina, free.size(), mine.size(), ratio * ContactLine.assistMultiplier(sq), ground);
         for (SoldierEntity s : mine) if (s.assistTarget != null) { drive(s, s.slot); s.idleTicks = 0; s.reposition = false; assisting++; }
         sq.fightN = fighting; sq.idleN = idling; sq.assistN = assisting;
         sq.settled = allSettled;
+        if (sq.moveOrderActive && sq.goal == null && allSettled) sq.moveOrderActive = false;
         if (sq.regrouping && sq.goal == null && allSettled && sq.routingN == 0
                 && mine.stream().noneMatch(s -> s.tickCount < s.recoverUntil)) {
             sq.regrouping = false;

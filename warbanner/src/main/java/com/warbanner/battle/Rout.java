@@ -7,6 +7,7 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -136,7 +137,10 @@ final class Rout {
             if (!level.noBlockCollision(s, swept) || !level.noBlockCollision(s, landing) || (avoidEnemies && enemyInLane)) continue;
 
             s.getNavigation().stop();
-            s.getMoveControl().setWantedPosition(s.getX() + dx * probe, ground.y, s.getZ() + dz * probe, speed);
+            double velocity = Math.min(0.42, s.getAttributeValue(Attributes.MOVEMENT_SPEED) * speed);
+            s.setDeltaMovement(dx * velocity, s.getDeltaMovement().y, dz * velocity);
+            float yaw = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
+            s.setYRot(yaw); s.setYBodyRot(yaw); s.setYHeadRot(yaw);
             return true;
         }
         return false;
@@ -156,7 +160,14 @@ final class Rout {
             }
         }
         s.combatTarget = nearest;
+        if (nearest != null) {
+            // The regular SoldierEntity combat tick exits when slot is null. Give a pinned router
+            // a temporary post at his current position so he can actually defend himself.
+            s.slot = s.position();
+            s.slotYaw = s.getYRot();
+        }
         if (nearest == null) {
+            s.slot = null;
             if (s.getTarget() != null) s.setTarget(null);
             return;
         }

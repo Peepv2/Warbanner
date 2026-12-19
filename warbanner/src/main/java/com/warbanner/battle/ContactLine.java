@@ -9,7 +9,6 @@ import java.util.*;
 final class ContactLine {
     private static final double OVERLAP = 0.45;
     private static final double FRONT_BAND = 5.0;
-    private static final double CONTACT_HALF_WIDTH = 2.8;
     private static final double CONTACT_DEPTH = FRONT_BAND * 2.0;
     private static final double ENGAGE_DISTANCE = 26.0;
     private static final Map<Long, Line> LINES = new HashMap<>();
@@ -122,7 +121,9 @@ final class ContactLine {
                 double enemyProjection = enemy.getX() * nx + enemy.getZ() * nz;
                 if (Math.abs(enemyProjection - plane) > CONTACT_DEPTH) continue;
                 double enemyLateral = -enemy.getX() * nz + enemy.getZ() * nx;
-                if (Math.abs(enemyLateral - lateral) <= CONTACT_HALF_WIDTH) {
+                double bodyHalfWidth = (s.getBbWidth() + enemy.getBbWidth()) * 0.5 + 0.15;
+                double contactHalfWidth = Math.min(Formation.SPACING * 0.5, bodyHalfWidth);
+                if (Math.abs(enemyLateral - lateral) <= contactHalfWidth) {
                     opposed = true;
                     break;
                 }

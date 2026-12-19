@@ -46,6 +46,7 @@ public class Squad {
     public int shieldCount, shoveReady;// shield-bearers / how many can push right now (HUD)
     public Vec3 goal;                   // where the anchor is marching to (null = arrived)
     public float goalYaw = Float.NaN;   // facing to take up on arrival (NaN = keep heading)
+    public boolean moveOrderActive;     // explicit player move: reach the new slots before resuming normal engagement
 
     public int effectiveWidth() { return width > 0 ? width : formation.defaultWidth(); }
 

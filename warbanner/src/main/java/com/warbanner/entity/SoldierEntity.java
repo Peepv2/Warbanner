@@ -220,7 +220,7 @@ public class SoldierEntity extends PathfinderMob {
      * made whole formations look like they were spinning). Falls back to pathfinding when the straight line is blocked.
      */
     private boolean tryWalkIn(double dx, double dy, double dz, double horizontal, LivingEntity t) {
-        if (!reposition || t != null || assistVia != null || assistTarget != null || routing) return false;
+        if (!reposition || assistVia != null || assistTarget != null || routing) return false;
         if (horizontal <= 0.05 || horizontal > 16.0 || Math.abs(dy) > 1.2) return false;
         double v = Math.min(0.2 * pace.speedMod, horizontal * 0.35 + 0.03);
         double mx = dx / horizontal * v, mz = dz / horizontal * v;
@@ -311,7 +311,9 @@ public class SoldierEntity extends PathfinderMob {
         if (tickCount % 40 == 0 && !SquadManager.isSoldier(getUUID())) { discard(); return; }
 
         if (WarBanner.kingdomCombat()) {
-            if (getTarget() != combatTarget) setTarget(combatTarget);   // its AI fights whoever we assign
+            LivingEntity assigned = combatTarget;
+            if (reposition && assigned != null && distanceToSqr(assigned) > (unit.reach + 1.0) * (unit.reach + 1.0)) assigned = null;
+            if (getTarget() != assigned) setTarget(assigned);   // do not let a distant defender cancel an explicit move
         } else {
             CombatService.tick(this);
             updateShield();
@@ -332,7 +334,7 @@ public class SoldierEntity extends PathfinderMob {
         else stareTicks = 0;
 
         double goalX = slot.x, goalZ = slot.z;
-        if (t != null) {
+        if (t != null && !reposition) {
             getLookControl().setLookAt(t, 30f, 30f);
             // footwork: step in to strike, fall back into rank while recovering, never leave the slot by much
             if (phase() != CombatState.RECOVERY && assistVia == null) {
@@ -389,7 +391,7 @@ public class SoldierEntity extends PathfinderMob {
                     || (getNavigation().isDone() && tickCount % 10 == 0))
                 getNavigation().moveTo(goalX, slot.y, goalZ, pace.speedMod);
         }
-        if (t != null) face(t);
+        if (t != null && (!reposition || distanceToSqr(t) <= (unit.reach + 1.0) * (unit.reach + 1.0))) face(t);
         else {                                          // turn to the formation's facing smoothly, never snap
             float y = Mth.approachDegrees(getYRot(), walkedIn && horizontal > 1.5 ? getYRot() : slotYaw, 6f);
             setYRot(y); setYBodyRot(y); setYHeadRot(y);

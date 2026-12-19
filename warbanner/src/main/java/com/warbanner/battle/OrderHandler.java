@@ -63,7 +63,11 @@ public class OrderHandler {
         if (o.kind() == 3) {                       // attack squad (target id carried in sx)
             Squad target = SquadManager.get((int) o.sx());
             if (target == null || target.dimension != p.level().dimension()) return;
-            for (Squad s : squads) if (s.team != target.team) { s.attackTarget = target.id; s.hold = false; if (s.regrouping) s.pace = s.regroupPace; s.regrouping = false; }
+            for (Squad s : squads) if (s.team != target.team) {
+                s.attackTarget = target.id; s.hold = false; s.moveOrderActive = false; s.goal = null;
+                if (s.regrouping) s.pace = s.regroupPace;
+                s.regrouping = false;
+            }
             return;
         }
         if (o.kind() == 5) {                       // hold-position stance (formation field: 1 = on)
@@ -72,7 +76,9 @@ public class OrderHandler {
         }
         if (o.kind() == 4) {                       // halt: stop fighting, regroup where we stand
             for (Squad s : squads) {
-                s.attackTarget = 0; s.engaged = false; s.engagedTarget = 0; s.yielding = false; if (s.regrouping) s.pace = s.regroupPace; s.regrouping = false; s.goal = null;
+                s.attackTarget = 0; s.engaged = false; s.engagedTarget = 0; s.yielding = false; s.moveOrderActive = false;
+                if (s.regrouping) s.pace = s.regroupPace;
+                s.regrouping = false; s.goal = null;
                 s.anchor = s.centroid != null ? s.centroid : s.anchor; s.settled = false;
             }
             return;
@@ -110,6 +116,8 @@ public class OrderHandler {
         for (int k = 0; k < squads.size(); k++) {
             Squad s = squads.get(k);
             s.attackTarget = 0;
+            s.moveOrderActive = true;
+            s.hold = false;
             if (s.regrouping) s.pace = s.regroupPace;
             s.regrouping = false;
             s.settled = false;

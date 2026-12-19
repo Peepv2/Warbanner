@@ -156,8 +156,10 @@ final class TacticalAI {
             if (!c.isAlive() || blocked(s, c)) continue;
             boolean intercept = defendingAlly(s, c);
             double d = Math.sqrt(Math.min(c.distanceToSqr(slotPos), c.distanceToSqr(s)));
+            double localRadius = Math.max(s.unit.reach + 2.5, Formation.SPACING * 4.0);
+            boolean localThreat = s.distanceToSqr(c) <= sq(localRadius);
             double allowed = intercept && !(s.tickCount < s.recoverUntil && s.staminaFrac < 0.35f)
-                    ? Math.max(limit, 6.5) : limit;
+                    ? Math.max(limit, 6.5) : localThreat ? Math.max(limit, localRadius) : limit;
             if (d > allowed) continue;
             double sc = score(s, c, d, ctx, ratio);
             if (sc < bs) { bs = sc; best = c; }
