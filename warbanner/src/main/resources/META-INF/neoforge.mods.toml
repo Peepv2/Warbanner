@@ -8,6 +8,9 @@ version = "0.1.0"
 displayName = "War Banner"
 description = "Tactical squad warfare: formations, morale, flanking, cavalry charges."
 
+[[mixins]]
+config = "warbanner.mixins.json"
+
 [[dependencies.warbanner]]
 modId = "neoforge"
 type = "required"
