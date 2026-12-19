@@ -68,10 +68,21 @@ final class Rout {
             defendWhenPinned(s, threats);
         }
 
+        if (s.deserting && s.tickCount - s.routStart >= 200 && nearestThreatDistanceSqr(s, threats) > 24.0 * 24.0) {
+            SquadManager.desert(s, sq);
+            return;
+        }
+
         if (s.getDeltaMovement().horizontalDistanceSqr() > 0.0036) {
             SoldierStamina.drain(s, PANIC_DRAIN * 5);
             level.sendParticles(ParticleTypes.CLOUD, s.getX(), s.getY() + 0.15, s.getZ(), 2, 0.25, 0.05, 0.25, 0.01);
         }
+    }
+
+    private static double nearestThreatDistanceSqr(SoldierEntity s, List<SoldierEntity> threats) {
+        double nearest = Double.MAX_VALUE;
+        for (SoldierEntity foe : threats) if (foe.isAlive()) nearest = Math.min(nearest, s.distanceToSqr(foe));
+        return nearest;
     }
 
     private static Vec3 awayDirection(SoldierEntity s, List<SoldierEntity> threats, Squad sq) {
