@@ -25,36 +25,54 @@ foreach ($pattern in $modPatterns) {
 function Get-ModrinthFile([string]$Project, [string]$GameVersion, [string]$Loader, [string]$Destination, [bool]$AllowVersionFamily = $false) {
     $url = "https://api.modrinth.com/v2/project/$Project/version"
     $versions = @(Invoke-RestMethod -Uri $url)
-    $version = $versions | Where-Object {
+
+    # Filter the actual downloadable filenames before selecting a version.
+    # Modrinth metadata can list broad game compatibility while its newest file
+    # is built for a different Minecraft generation (for example 26.2).
+    $candidates = @($versions | Where-Object {
         $gameMatch = $_.game_versions -contains $GameVersion
         if ($AllowVersionFamily) {
             $gameMatch = $gameMatch -or ($_.game_versions -contains "1.21.x")
         }
+
+        $compatibleFiles = @($_.files | Where-Object {
+            $_.url -and $_.filename -and
+            $_.filename -notmatch '(^|[^0-9])26\.' -and
+            $_.filename -notmatch 'mc\.26\.'
+        })
+
         $gameMatch -and
         ($Loader -eq "" -or $_.loaders -contains $Loader) -and
-        $_.files -and $_.files.Count -gt 0 -and
+        $compatibleFiles.Count -gt 0 -and
         $_.version_number -notmatch '(^|[.+-])26\.'
-    } | Select-Object -First 1
+    })
 
+    $version = $candidates | Select-Object -First 1
     if (-not $version) {
-        throw "No downloadable Minecraft $GameVersion release found for Modrinth project '$Project' (loader '$Loader')."
+        throw "No compatible Minecraft $GameVersion release found for Modrinth project '$Project' (loader '$Loader')."
     }
 
-    $file = $version.files | Where-Object primary | Select-Object -First 1
-    if (-not $file) { $file = $version.files | Select-Object -First 1 }
-    if (-not $file.url -or -not $file.filename) {
-        throw "Modrinth returned no usable file for '$Project'."
+    $file = $version.files | Where-Object {
+        $_.primary -and
+        $_.url -and $_.filename -and
+        $_.filename -notmatch '(^|[^0-9])26\.' -and
+        $_.filename -notmatch 'mc\.26\.'
+    } | Select-Object -First 1
+    if (-not $file) {
+        $file = $version.files | Where-Object {
+            $_.url -and $_.filename -and
+            $_.filename -notmatch '(^|[^0-9])26\.' -and
+            $_.filename -notmatch 'mc\.26\.'
+        } | Select-Object -First 1
     }
-
-    if ($Destination -eq $mods -and $file.filename -match '26\.') {
-        throw "Refusing incompatible 26.x mod file '$($file.filename)' for Minecraft 1.21.1."
+    if (-not $file) {
+        throw "Modrinth returned no compatible downloadable file for '$Project'."
     }
 
     $output = Join-Path $Destination $file.filename
     Invoke-WebRequest -Uri $file.url -OutFile $output
     Write-Host "Downloaded $($file.filename)"
 }
-
 # Mods must explicitly declare Minecraft 1.21.1 and NeoForge.
 foreach ($slug in "forgified-fabric-api", "cloth-config", "player-animation-library", "entity-model-features", "entitytexturefeatures") {
     Get-ModrinthFile -Project $slug -GameVersion "1.21.1" -Loader "neoforge" -Destination $mods
