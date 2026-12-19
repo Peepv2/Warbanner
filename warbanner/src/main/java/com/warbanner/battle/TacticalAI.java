@@ -316,9 +316,9 @@ final class TacticalAI {
      * Lets men with nothing to hit help someone who needs it. Closest-to-the-fight first, capped by how loose this
      * squad's ranks may be at the current pace and how rested it is.
      */
-    static void startAssists(Squad sq, List<SoldierEntity> idle, List<SoldierEntity> threats, Context ctx, Pace pace,
-                             float avgStamina, int alreadyFree, int squadSize, double ratio,
-                             UnaryOperator<Vec3> ground) {
+    static void startAssists(Squad sq, List<SoldierEntity> idle, Set<UUID> supportOnly,
+                             List<SoldierEntity> threats, Context ctx, Pace pace, float avgStamina,
+                             int alreadyFree, int squadSize, double ratio, UnaryOperator<Vec3> ground) {
         if (sq.routed || threats.isEmpty() || idle.isEmpty()) return;
         // Numerical edge (0 = even or worse, 1 = two-to-one or better): a bigger army frees a bigger share of its men and
         // lets them look farther, so the rear ranks join the fight instead of watching the front line.
@@ -347,7 +347,7 @@ final class TacticalAI {
             if (nearest.get(s) > reachR * reachR) continue;        // too far for this man (restless men look farther)
             SoldierEntity best = null;
             double bs = Double.MAX_VALUE;
-            boolean peelingForSupport = s.combatTarget != null;
+            boolean peelingForSupport = supportOnly.contains(s.getUUID());
             for (SoldierEntity c : threats) {
                 if (!c.isAlive() || blocked(s, c) || behindIntactFormation(s, c)
                         || (peelingForSupport && !defendingAlly(s, c, ctx))
