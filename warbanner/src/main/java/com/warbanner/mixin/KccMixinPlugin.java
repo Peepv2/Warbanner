@@ -8,23 +8,19 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import java.util.List;
 import java.util.Set;
 
-/** Loads each optional compatibility patch only when its target mod is present. */
+/** Loads KCC compatibility patches only when Kingdom Come Combat is present. */
 public final class KccMixinPlugin implements IMixinConfigPlugin {
     @Override public void onLoad(String mixinPackage) {}
     @Override public String getRefMapperConfig() { return null; }
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        if (mixinClassName.endsWith("KccCombatModeMixin")
+        return mixinClassName.endsWith("KccCombatModeMixin")
                 || mixinClassName.endsWith("KccClientVanillaAttackMixin")
-                || mixinClassName.endsWith("KccCombatAnimationMixin")) {
-            return ModList.get().isLoaded("kingdom_come_combat");
-        }
-        if (mixinClassName.endsWith("FreshActionCombatPoseMixin")) {
-            return ModList.get().isLoaded("kingdom_come_combat")
-                    && ModList.get().isLoaded("freshaction");
-        }
-        return false;
+                || mixinClassName.endsWith("KccCombatAnimationMixin")
+                || mixinClassName.endsWith("KccCombatInputMixin")
+                ? ModList.get().isLoaded("kingdom_come_combat")
+                : false;
     }
 
     @Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
