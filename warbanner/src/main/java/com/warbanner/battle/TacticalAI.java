@@ -316,8 +316,8 @@ final class TacticalAI {
                 s.getBoundingBox().inflate(8.0), ally -> ally != s && ally.isAlive() && ally.team == s.team);
         for (SoldierEntity c : threats) {
             boolean urgentAttacker = isRecentAttacker(s, c);
-            if (!c.isAlive() || (!urgentAttacker && (blocked(s, c) || behindIntactFormation(s, c)))
-                    || friendlyBlocksLane(s, c, friendlies)) continue;
+            if (!c.isAlive() || (!urgentAttacker && (blocked(s, c) || behindIntactFormation(s, c)
+                    || friendlyBlocksLane(s, c, friendlies)))) continue;
             // A reserve must enter through the assist system so he gets a real support position
             // and is removed from the slot pool. Assigning him as a direct target kept him planted
             // at his old rank slot, which looked like he was watching the fight instead of helping.
