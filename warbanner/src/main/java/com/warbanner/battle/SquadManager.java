@@ -316,6 +316,18 @@ public class SquadManager {
                 combatThreats = new ArrayList<>(focused.values());
             }
 
+            // A fresh hit is a defensive exception to explicit attack-order focus. Include the actual
+            // attacker even if he is not currently assigned to this soldier or this squad's target pocket.
+            Set<UUID> includedThreats = new HashSet<>();
+            for (SoldierEntity enemy : combatThreats) includedThreats.add(enemy.getUUID());
+            for (SoldierEntity soldier : mine) {
+                SoldierEntity attacker = soldier.recentAttacker;
+                if (soldier.routing || !TacticalAI.isRecentAttacker(soldier, attacker)
+                        || attacker.level() != level || !includedThreats.add(attacker.getUUID())) continue;
+                if (combatThreats == threats) combatThreats = new ArrayList<>(threats);
+                combatThreats.add(attacker);
+            }
+
             // individual morale: every man breaks or rallies on his own; the broken run, the rest carry on
             List<SoldierEntity> everyone = mine;
             for (SoldierEntity s : everyone) s.staminaFrac = SoldierStamina.fraction(s);
