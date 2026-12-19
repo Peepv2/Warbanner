@@ -13,7 +13,9 @@ public final class KccMixinPlugin implements IMixinConfigPlugin {
     @Override public void onLoad(String mixinPackage) {}
     @Override public String getRefMapperConfig() { return null; }
     @Override public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        if (mixinClassName.endsWith("KccCombatModeMixin") || mixinClassName.endsWith("KccCombatInputMixin"))
+        if (mixinClassName.endsWith("KccCombatModeMixin")
+                || mixinClassName.endsWith("KccCombatInputMixin")
+                || mixinClassName.endsWith("KccCombatAnimationMixin"))
             return ModList.get().isLoaded("kingdom_come_combat");
         if (mixinClassName.endsWith("FreshActionCombatPoseMixin"))
             return ModList.get().isLoaded("kingdom_come_combat") && ModList.get().isLoaded("freshaction");
