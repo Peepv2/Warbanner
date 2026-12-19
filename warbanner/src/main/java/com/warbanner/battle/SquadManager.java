@@ -394,8 +394,21 @@ public class SquadManager {
         }
     }
 
-    /** Finds room to reform without choosing a destination directly behind another enemy squad. */
-    private static Vec3 regroupDestination(ServerLevel level, Squad sq, Vec3 away) {
+    private static boolean pursuingSquad(SoldierEntity enemy, Squad sq) {
+        return enemy.combatTarget instanceof SoldierEntity victim
+                && victim.team == sq.team && victim.squadId == sq.id;
+    }
+
+    private static double nearestEnemyDistance(Vec3 position, List<SoldierEntity> enemies) {
+        double nearest = Double.MAX_VALUE;
+        for (SoldierEntity enemy : enemies)
+            if (enemy.isAlive() && !enemy.routing)
+                nearest = Math.min(nearest, position.subtract(enemy.position()).horizontalDistanceSqr());
+        return nearest == Double.MAX_VALUE ? Double.MAX_VALUE : Math.sqrt(nearest);
+    }
+
+    /** Finds room to reform using actual enemy soldiers, especially anyone actively chasing this squad. */
+    private static Vec3 regroupDestination(ServerLevel level, Squad sq, Vec3 away, List<SoldierEntity> enemies) {
         Vec3 best = null;
         double bestScore = -Double.MAX_VALUE;
         SoldierEntity pathfinder = null;
@@ -408,6 +421,9 @@ public class SquadManager {
                 pathfinder = soldier;
             }
         }
+        double currentClearance = nearestEnemyDistance(sq.centroid, enemies);
+        double minimumClearance = currentClearance == Double.MAX_VALUE ? 0.0
+                : Math.max(8.0, Math.min(18.0, currentClearance - 2.0));
         double[] distances = {28.0, 36.0, 44.0};
         double[] angles = {0.0, 0.35, -0.35, 0.70, -0.70, 1.05, -1.05, Math.PI};
         for (double distance : distances) {
@@ -431,36 +447,64 @@ public class SquadManager {
                 }
 
                 double nearestEnemy = Double.MAX_VALUE;
-                for (Squad other : SQUADS.values()) {
-                    if (other.team == sq.team || other.dimension != sq.dimension || other.centroid == null) continue;
-                    nearestEnemy = Math.min(nearestEnemy,
-                            candidate.subtract(other.centroid).horizontalDistanceSqr());
+                int nearbyEnemies = 0, nearbyPursuers = 0;
+                for (SoldierEntity enemy : enemies) {
+                    if (!enemy.isAlive() || enemy.routing) continue;
+                    double enemyDistanceSq = candidate.subtract(enemy.position()).horizontalDistanceSqr();
+                    nearestEnemy = Math.min(nearestEnemy, enemyDistanceSq);
+                    if (enemyDistanceSq <= 24.0 * 24.0) nearbyEnemies++;
+                    if (enemyDistanceSq <= 32.0 * 32.0 && pursuingSquad(enemy, sq)) nearbyPursuers++;
                 }
-                double score = (nearestEnemy == Double.MAX_VALUE ? 0.0 : Math.sqrt(nearestEnemy))
+                double clearance = nearestEnemy == Double.MAX_VALUE ? 80.0 : Math.sqrt(nearestEnemy);
+                // Do not send a rallied squad to a point that is closer to the enemy than where it
+                // started, or directly into an enemy already within striking distance.
+                if (clearance < minimumClearance || clearance < 8.0) continue;
+                double score = Math.min(clearance, 80.0) * 2.0
+                        - nearbyEnemies * 7.0 - nearbyPursuers * 14.0
                         + distance * 0.12 - Math.abs(candidate.y - sq.centroid.y) * 2.0
                         + (dx * away.x + dz * away.z) * 8.0;
                 if (score > bestScore) { bestScore = score; best = candidate; }
             }
         }
-        // If every retreat candidate is unsafe, reform where the squad already stands rather than
-        // assigning an unchecked point on a roof, in a wall, or over a drop.
+        // If every retreat candidate is unsafe or inaccessible, reform where the squad already
+        // stands rather than walking toward a nearby pursuer.
         return best != null ? best : sq.centroid;
     }
 
-    /** Disengage after the squad rallies and give it enough room to reform before it fights again. */
+    /** Disengage after the squad rallies; face away from the closest active pursuer, not just its squad centroid. */
     private static void beginRegroup(ServerLevel level, Squad sq) {
-        Squad enemy = nearestEnemySquad(sq, 90.0);
+        List<SoldierEntity> enemies = new ArrayList<>();
+        SoldierEntity closestEnemy = null, closestPursuer = null;
+        double nearestEnemySq = Double.MAX_VALUE, nearestPursuerSq = Double.MAX_VALUE;
+        for (Squad other : SQUADS.values()) {
+            if (other.team == sq.team || other.dimension != sq.dimension) continue;
+            for (UUID id : other.members) {
+                if (!(level.getEntity(id) instanceof SoldierEntity enemy) || !enemy.isAlive() || enemy.routing) continue;
+                enemies.add(enemy);
+                double distance = enemy.distanceToSqr(sq.centroid);
+                if (distance < nearestEnemySq) { nearestEnemySq = distance; closestEnemy = enemy; }
+                if (pursuingSquad(enemy, sq) && distance < nearestPursuerSq) {
+                    nearestPursuerSq = distance;
+                    closestPursuer = enemy;
+                }
+            }
+        }
+        SoldierEntity threat = closestPursuer != null ? closestPursuer : closestEnemy;
         Vec3 away;
-        if (enemy != null && enemy.centroid != null) {
-            away = sq.centroid.subtract(enemy.centroid);
+        if (threat != null) {
+            away = sq.centroid.subtract(threat.position());
         } else {
-            double yaw = sq.yaw * Mth.DEG_TO_RAD;
-            away = new Vec3(-Math.sin(yaw), 0, -Math.cos(yaw));
+            Squad enemy = nearestEnemySquad(sq, 90.0);
+            if (enemy != null && enemy.centroid != null) away = sq.centroid.subtract(enemy.centroid);
+            else {
+                double yaw = sq.yaw * Mth.DEG_TO_RAD;
+                away = new Vec3(-Math.sin(yaw), 0, -Math.cos(yaw));
+            }
         }
         double len = Math.sqrt(away.horizontalDistanceSqr());
         if (len < 1.0e-4) away = new Vec3(0, 0, -1);
         else away = new Vec3(away.x / len, 0, away.z / len);
-        Vec3 retreat = regroupDestination(level, sq, away);
+        Vec3 retreat = regroupDestination(level, sq, away, enemies);
         sq.attackTarget = 0;
         sq.engaged = false;
         sq.engagedTarget = 0;
