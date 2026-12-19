@@ -24,6 +24,5 @@
   "key.warbanner.hold": "Hold position (toggle)",
   "key.warbanner.pace_walk": "Walk order",
   "key.warbanner.pace_run": "Run order",
-  "key.warbanner.pace_charge": "Charge order",
-  "key.warbanner.shove": "Shield push order"
+  "key.warbanner.pace_charge": "Charge order"
 }

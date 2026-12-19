@@ -139,3 +139,21 @@ Compiles (syntax-checked only), **not tested in-game**:
 
 Known / open: idle men and standing routers are not yet explained by data; contact line is still a global boundary;
 no spatial grid yet (profile first).
+
+## Foundation baseline: build 4.8
+
+Build 4.8 (tag `foundation-4.8`) is the reference build from here on. In-game feedback on it: formation placement and
+turning are good, blue formed cleanly, soldiers path around obstacles. Later work must not regress these; compare against
+the tag before changing formation, slot, movement-order or targeting code:
+
+- Formation placement and the walk-in to new slots (no wheeling, nearest-slot matching, keep-facing walk).
+- Smooth individual turning; rear-threat facing without moving the soldier or the formation.
+- Target distribution (attacker caps, self-defence, support), KCC combat/animations/stamina untouched.
+- Morale, routing, rally, pace orders and stamina.
+
+## Build 4.9 (on top of the foundation, not yet tested in-game)
+
+- Shield push is automatic and only for men who carry a shield (no order, no key). Chance per update rises when he is
+  attacked, the foe guards behind a shield, the foe is tired, or he has just charged. 8 s cooldown, costs stamina.
+- Small human touches: each man reacts to a new order after 0 to 8 ticks, walks at his own pace (+/-6 percent), and
+  idle men glance around now and then. All tunable in SoldierEntity / OrderHandler.

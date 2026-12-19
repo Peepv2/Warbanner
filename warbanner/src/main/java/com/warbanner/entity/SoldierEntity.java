@@ -94,7 +94,10 @@ public class SoldierEntity extends PathfinderMob {
     public SoldierEntity recentAttacker;    // last enemy soldier to land a hit; tactical AI uses this to react
     public int lastAttackedTick = -1000;
     public Vec3 fleeProgressPos;           // where a router was one squad update ago (stuck check)
-    public int fleeStill;                  // consecutive updates a router has barely moved
+    public int fleeStill;
+    public int moveDelay;                  // reaction time after a new order, in ticks (set by OrderHandler)
+    private final float gait = 0.94f + (getUUID().hashCode() & 0xFF) / 255.0f * 0.12f;   // each man walks a touch differently
+    private final int lookPhase = getUUID().hashCode() & 0x3FF;                  // consecutive updates a router has barely moved
     public boolean reposition;             // out of a fight: walk straight to the slot without turning to face the way he walks
     public int idleTicks;                  // ticks spent in an engaged squad with nothing to hit
     public int slotIndex = -1;             // which formation slot he held last update (keeps ranks stable)
@@ -165,7 +168,7 @@ public class SoldierEntity extends PathfinderMob {
         }
 
         if (wrongTarget || tickCount >= navRepathAt) {
-            if (nav.moveTo(x, y, z, pace.speedMod) && !nav.isDone()) {
+            if (nav.moveTo(x, y, z, pace.speedMod * gait) && !nav.isDone()) {
                 navWasInProgress = true;
                 navProgressNode = -1;
                 navProgressPosition = position();
@@ -292,7 +295,7 @@ public class SoldierEntity extends PathfinderMob {
     private boolean tryWalkIn(double dx, double dy, double dz, double horizontal, LivingEntity t) {
         if (!reposition || assistVia != null || assistTarget != null || routing) return false;
         if (horizontal <= 0.05 || horizontal > 16.0 || Math.abs(dy) > 1.2) return false;
-        double v = Math.min(0.2 * pace.speedMod, horizontal * 0.35 + 0.03);
+        double v = Math.min(0.2 * pace.speedMod * gait, horizontal * 0.35 + 0.03);
         double mx = dx / horizontal * v, mz = dz / horizontal * v;
         AABB swept = getBoundingBox().expandTowards(mx * 3.0, 0.0, mz * 3.0);
         boolean soldierInLane = !level().getEntitiesOfClass(SoldierEntity.class, swept,
@@ -408,6 +411,7 @@ public class SoldierEntity extends PathfinderMob {
         if (t != null && (!t.isAlive() || t.level() != level())) { combatTarget = null; t = null; }
         if (assistTarget != null && (!assistTarget.isAlive() || assistTarget.level() != level())) assistTarget = null;
         if (slot == null) return;                      // routing: the squad manager drives us
+        if (moveDelay > 0 && combatTarget == null) { moveDelay--; getNavigation().stop(); return; }   // men do not all react in the same tick
 
         // Only abandon a target when it is genuinely outside this soldier's engagement leash.
         // Being a little short of weapon reach is normal in a crowded frontage; clearing that target
@@ -490,6 +494,11 @@ public class SoldierEntity extends PathfinderMob {
         else {                                          // turn to the formation's facing smoothly, never snap
             float y = Mth.approachDegrees(getYRot(), walkedIn && horizontal > 1.5 ? getYRot() : slotYaw, 6f);
             setYRot(y); setYBodyRot(y); setYHeadRot(y);
+        }
+
+        if (t == null && rear == null && horizontal < 0.4 && !routing) {   // standing at ease: now and then glance about
+            double wave = Math.sin((tickCount + lookPhase) * 0.045) * Math.max(0.0, Math.sin((tickCount + lookPhase) * 0.011));
+            setYHeadRot(getYRot() + (float) (wave * 32.0));
         }
 
         if (limitOn) {
