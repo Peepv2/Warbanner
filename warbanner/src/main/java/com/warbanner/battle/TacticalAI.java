@@ -152,6 +152,11 @@ final class TacticalAI {
     // ------------------------------------------------------------------ bookkeeping
 
     static void retarget(Context ctx, SoldierEntity s, LivingEntity t) {
+        retarget(ctx, s, t, s.position());
+    }
+
+    /** The assist system reserves the spot a man is travelling to, not the rank position he is leaving. */
+    private static void retarget(Context ctx, SoldierEntity s, LivingEntity t, Vec3 claimPosition) {
         if (s.combatTarget == t) return;
         if (s.combatTarget != null) {
             UUID oldId = s.combatTarget.getUUID();
@@ -176,7 +181,7 @@ final class TacticalAI {
         s.combatTarget = t;
         if (t != null) {
             ctx.loads.merge(t.getUUID(), 1, Integer::sum);
-            ctx.claims.computeIfAbsent(t.getUUID(), k -> new ArrayList<>()).add(s.position());
+            ctx.claims.computeIfAbsent(t.getUUID(), k -> new ArrayList<>()).add(claimPosition);
         }
     }
 
@@ -407,9 +412,8 @@ final class TacticalAI {
             s.assistAngle = pickAngle(s, best, ctx, edge >= 0.25);
             Vec3 pick = ringAt(best, s.assistAngle, ringRadius(s));
             s.assistBearing = Math.atan2(pick.z - best.getZ(), pick.x - best.getX());     // freeze it in world space
-            retarget(ctx, s, best);
             Vec3 p = ground.apply(ringWorld(best, s.assistBearing, ringRadius(s)));
-            ctx.claims.computeIfAbsent(best.getUUID(), k -> new ArrayList<>()).add(p);
+            retarget(ctx, s, best, p);
             // when we outnumber them, a man who has to reach the far side of his foe walks round the end of the enemy
             // line instead of pushing through it
             s.assistVia = !sq.hold && edge >= 0.25 ? flankWaypoint(s, best, s.assistAngle, threats, ground) : null;
