@@ -266,6 +266,11 @@ final class TacticalAI {
             double allowed = recovering ? limit : localThreat ? Math.max(limit, localRadius) : limit;
             if (d > allowed) continue;
             double sc = score(s, c, d, ctx, ratio);
+            // A landed hit is stronger evidence than the soldier's old target preference.
+            // Briefly prioritize the actual attacker so a man does not keep trading toward
+            // someone else while taking free damage from his flank or rear.
+            if (c == s.recentAttacker && s.tickCount - s.lastAttackedTick <= 30)
+                sc -= c.distanceToSqr(s) <= sq(s.unit.reach + 3.5) ? 9.0 : 5.0;
             // Prefer taking an available opponent over redirecting into an active duel.
             // This is a soft preference, not a restriction: a soldier may still join that fight
             // when the lane, pressure, or lack of alternatives makes it the right decision.
