@@ -24,7 +24,8 @@ public final class CombatModeEvents {
 
     @SubscribeEvent
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-        CombatModeState.set(event.getEntity().getUUID(), false);
-        PacketDistributor.sendToAllPlayers(new CombatModeSyncPayload(event.getEntity().getUUID(), false));
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        CombatModeState.set(player.getUUID(), false);
+        PacketDistributor.sendToAllPlayers(new CombatModeSyncPayload(player.getUUID(), false));
     }
 }
