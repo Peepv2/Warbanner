@@ -13,7 +13,7 @@ public record CombatModeSyncPayload(UUID playerId, boolean enabled) implements C
     public static final Type<CombatModeSyncPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(WarBanner.MODID, "combat_mode_sync"));
     public static final StreamCodec<FriendlyByteBuf, CombatModeSyncPayload> CODEC =
-            StreamCodec.of(CombatModeSyncPayload::write, CombatModeSyncPayload::read);
+            StreamCodec.of((buffer, payload) -> payload.write(buffer), CombatModeSyncPayload::read);
 
     @Override
     public Type<? extends CustomPacketPayload> type() { return TYPE; }
