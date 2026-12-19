@@ -868,9 +868,10 @@ public class SquadManager {
         for (SoldierEntity s : mine) {
             s.hold = sq.hold;
             s.squadId = sq.id;
-            boolean recentlyHit = s.recentAttacker != null && s.recentAttacker.isAlive()
-                    && s.tickCount - s.lastAttackedTick <= 30
-                    && s.distanceToSqr(s.recentAttacker) <= (s.unit.reach + 4.0) * (s.unit.reach + 4.0);
+            // Use the same validated recent-hit window as target selection. A stale attacker
+            // reference (dead, unloaded, or in another dimension) must not keep a soldier flagged
+            // as under attack and distort support / formation decisions.
+            boolean recentlyHit = TacticalAI.isRecentAttacker(s, s.recentAttacker);
             s.underAttack = ctx.pressure.getOrDefault(s.getUUID(), 0) > 0 || recentlyHit;
             TacticalAI.watchStare(s, ctx);
         }
