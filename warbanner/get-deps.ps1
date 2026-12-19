@@ -12,7 +12,7 @@ function Get-ModrinthFile([string]$Project, [string]$GameVersion, [string]$Loade
     $url = "https://api.modrinth.com/v2/project/$Project/version"
     $versions = @(Invoke-RestMethod -Uri $url)
     $version = $versions | Where-Object {
-        $_.game_versions -contains $GameVersion -and
+        ($_.game_versions -contains $GameVersion -or ($GameVersion -eq "1.21.1" -and $_.game_versions -contains "1.21.x")) -and
         ($Loader -eq "" -or $_.loaders -contains $Loader) -and
         $_.files -and $_.files.Count -gt 0
     } | Select-Object -First 1
