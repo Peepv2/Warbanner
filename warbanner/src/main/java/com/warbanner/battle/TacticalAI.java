@@ -511,6 +511,8 @@ final class TacticalAI {
         int maxFree = sq.hold ? Math.max(1, squadSize / 5)
                 : Math.min((int) Math.ceil(squadSize * fraction * Mth.clamp(avgStamina * 1.5f, 0.3f, 1.0f)),
                         Math.max(1, squadSize / 3)); // keep at least two-thirds of the squad in its main ranks
+        // A genuine rescue may use one extra support slot beyond the normal flank/reserve cap.
+        if (!sq.hold && !supportOnly.isEmpty()) maxFree = Math.min(squadSize, Math.max(maxFree, alreadyFree + 1));
         int budget = Math.min(MAX_NEW_ASSISTS, maxFree - alreadyFree);
         if (budget <= 0) return;
 
@@ -523,7 +525,8 @@ final class TacticalAI {
             nearest.put(s, bd);
         }
         List<SoldierEntity> order = new ArrayList<>(idle);
-        order.sort(Comparator.comparingDouble(nearest::get));
+        order.sort(Comparator.<SoldierEntity>comparingInt(s -> supportOnly.contains(s.getUUID()) ? 0 : 1)
+                .thenComparingDouble(nearest::get));
 
         for (SoldierEntity s : order) {
             if (budget <= 0) break;
