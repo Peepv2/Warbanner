@@ -709,6 +709,9 @@ public class SquadManager {
             sq.formationPathTarget = target;
             sq.formationPathNode = 0;
             sq.formationPathRefreshAt = now;
+            sq.formationProgressPosition = sq.anchor;
+            sq.formationProgressTick = now;
+            sq.formationProgressNode = -1;
         }
 
         if (sq.formationPath == null || now >= sq.formationPathRefreshAt) {
@@ -723,9 +726,30 @@ public class SquadManager {
             sq.formationPath = path;
             sq.formationPathNode = 0;
             sq.formationPathRefreshAt = now + 100;
+            sq.formationProgressPosition = sq.anchor;
+            sq.formationProgressTick = now;
+            sq.formationProgressNode = -1;
         }
 
         Path path = sq.formationPath;
+        // A cached route can become unusable when blocks change or the anchor gets boxed in.
+        // Replan only after a meaningful no-progress window, not on every crowded update.
+        if (now - sq.formationProgressTick >= 30) {
+            boolean advanced = sq.formationPathNode > sq.formationProgressNode;
+            boolean stalled = sq.formationProgressPosition != null
+                    && sq.anchor.distanceToSqr(sq.formationProgressPosition) < 0.16 && !advanced;
+            if (stalled) {
+                sq.formationPath = null;
+                sq.formationPathRefreshAt = now;
+                sq.formationProgressPosition = sq.anchor;
+                sq.formationProgressTick = now;
+                sq.formationProgressNode = -1;
+                return null;
+            }
+            sq.formationProgressPosition = sq.anchor;
+            sq.formationProgressTick = now;
+            sq.formationProgressNode = sq.formationPathNode;
+        }
         while (sq.formationPathNode < path.getNodeCount()) {
             BlockPos node = path.getNodePos(sq.formationPathNode);
             Vec3 point = new Vec3(node.getX() + 0.5, node.getY(), node.getZ() + 0.5);
