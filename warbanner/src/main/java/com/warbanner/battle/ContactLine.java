@@ -105,30 +105,31 @@ final class ContactLine {
     private static void applyBoundary(List<SoldierEntity> soldiers, List<SoldierEntity> opponents,
                                       double nx, double nz, double plane, boolean sideA) {
         if (soldiers == null || opponents == null || opponents.isEmpty()) return;
+
+        // Build one continuous frontage from the opposing squad's active rank. The old per-enemy
+        // body-width check left a gap between normally spaced soldiers, so men could slip through
+        // the middle of an intact formation. The margin closes those internal gaps while keeping
+        // the actual ends of the enemy frontage open to a real flank.
+        double minLateral = Double.MAX_VALUE, maxLateral = -Double.MAX_VALUE;
+        for (SoldierEntity enemy : opponents) {
+            if (enemy.routing || enemy.assistTarget != null || enemy.assistVia != null) continue;
+            double enemyProjection = enemy.getX() * nx + enemy.getZ() * nz;
+            if (Math.abs(enemyProjection - plane) > CONTACT_DEPTH) continue;
+            double enemyLateral = -enemy.getX() * nz + enemy.getZ() * nx;
+            minLateral = Math.min(minLateral, enemyLateral);
+            maxLateral = Math.max(maxLateral, enemyLateral);
+        }
+        if (minLateral == Double.MAX_VALUE) return;
+
         double dx = sideA ? nx : -nx, dz = sideA ? nz : -nz;
         double limit = sideA ? plane + OVERLAP : -plane + OVERLAP;
+        double flankMargin = Formation.SPACING;
         for (SoldierEntity s : soldiers) {
             if (s.routing || s.assistTarget != null || s.assistVia != null) continue;
             double projection = s.getX() * nx + s.getZ() * nz;
             if (sideA ? projection < plane - FRONT_BAND : projection > plane + FRONT_BAND) continue;
-
-            // The contact line is solid only where an opposing soldier is actually present.
-            // Open lateral gaps remain traversable, allowing men to exploit a broken or thin rank.
             double lateral = -s.getX() * nz + s.getZ() * nx;
-            boolean opposed = false;
-            for (SoldierEntity enemy : opponents) {
-                if (enemy.routing || enemy.assistTarget != null || enemy.assistVia != null) continue;
-                double enemyProjection = enemy.getX() * nx + enemy.getZ() * nz;
-                if (Math.abs(enemyProjection - plane) > CONTACT_DEPTH) continue;
-                double enemyLateral = -enemy.getX() * nz + enemy.getZ() * nx;
-                double bodyHalfWidth = (s.getBbWidth() + enemy.getBbWidth()) * 0.5 + 0.15;
-                double contactHalfWidth = Math.min(Formation.SPACING * 0.5, bodyHalfWidth);
-                if (Math.abs(enemyLateral - lateral) <= contactHalfWidth) {
-                    opposed = true;
-                    break;
-                }
-            }
-            if (!opposed) continue;
+            if (lateral < minLateral - flankMargin || lateral > maxLateral + flankMargin) continue;
             s.limitOn = true;
             s.limDirX = dx;
             s.limDirZ = dz;
