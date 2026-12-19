@@ -11,19 +11,19 @@
         0.55
       ],
       "block_chance": [
-        0.6,
-        0.8
+        0.35,
+        0.5
       ],
       "perfect_block_chance": [
-        0.15,
-        0.3
+        0.1,
+        0.18
       ],
       "combo_level": 1,
       "combo_plan_chance": 0.1,
       "dodge_chance": 0.0,
       "ai_level": 2,
-      "stamina_max": 150.0,
-      "stamina_regen_per_tick": 0.35,
+      "stamina_max": 120.0,
+      "stamina_regen_per_tick": 0.18,
       "attack_animation_speed": [
         0.82,
         0.92
@@ -33,7 +33,7 @@
         0.52
       ],
       "toughness": 4.0,
-      "worn_armor_durability_multiplier": 0.0,
+      "worn_armor_durability_multiplier": 1.0,
       "follow_up_attack_chance": [
         0.35,
         0.55
