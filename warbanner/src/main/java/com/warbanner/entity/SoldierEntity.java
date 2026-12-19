@@ -188,13 +188,15 @@ public class SoldierEntity extends PathfinderMob {
         int baseY = Mth.floor(getY());
         double bestScore = Double.MAX_VALUE;
         Vec3 best = null;
-        for (int radius = 0; radius <= 2; radius++) {
+        // Only make a tiny correction for a genuine block intersection. The old wide search
+        // could snap a soldier several blocks sideways or vertically, which looked like teleporting.
+        for (int radius = 0; radius <= 1; radius++) {
             for (int dx = -radius; dx <= radius; dx++) {
                 for (int dz = -radius; dz <= radius; dz++) {
                     if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
                     double x = getX() + dx;
                     double z = getZ() + dz;
-                    for (int y = baseY + 4; y >= baseY - 3; y--) {
+                    for (int y = baseY + 1; y >= baseY - 1; y--) {
                         BlockPos feet = BlockPos.containing(x, y, z);
                         BlockPos below = feet.below();
                         if (!level().getFluidState(feet).isEmpty()
@@ -211,7 +213,7 @@ public class SoldierEntity extends PathfinderMob {
                 }
             }
         }
-        if (best != null) setPos(best.x, best.y, best.z);
+        if (best != null && best.distanceToSqr(position()) <= 3.0) setPos(best.x, best.y, best.z);
     }
 
     /**
