@@ -117,8 +117,9 @@ public class SoldierEntity extends PathfinderMob {
     private Vec3 navProgressPosition;
     private int navProgressTick;
     private int navRepathAt;
+    private boolean navRequestFailed;
 
-    private void navigateToSlot(double x, double y, double z) {
+    void navigateToSlot(double x, double y, double z) {
         BlockPos target = BlockPos.containing(x, y, z);
         var nav = getNavigation();
         if (trackedNavTarget == null || !trackedNavTarget.equals(target)) {
@@ -126,6 +127,7 @@ public class SoldierEntity extends PathfinderMob {
             navProgressPosition = position();
             navProgressTick = tickCount;
             navRepathAt = tickCount;
+            navRequestFailed = false;
             nav.stop();
         } else if (tickCount - navProgressTick >= 30) {
             // A path that has not moved the soldier for 1.5 seconds is probably blocked
@@ -134,16 +136,20 @@ public class SoldierEntity extends PathfinderMob {
                     && position().distanceToSqr(navProgressPosition) < 0.16) {
                 nav.stop();
                 navRepathAt = tickCount;
+                navRequestFailed = false;
             }
             navProgressPosition = position();
             navProgressTick = tickCount;
         }
 
-        boolean wrongTarget = nav.getTargetPos() == null || !nav.getTargetPos().equals(target);
-        if (wrongTarget || nav.isDone() || tickCount >= navRepathAt) {
+        boolean wrongTarget = nav.getTargetPos() != null && !nav.getTargetPos().equals(target);
+        boolean retryReady = !navRequestFailed || tickCount >= navRepathAt;
+        if (retryReady && (wrongTarget || (!navRequestFailed && nav.isDone()) || tickCount >= navRepathAt)) {
             if (nav.moveTo(x, y, z, pace.speedMod)) {
+                navRequestFailed = false;
                 navRepathAt = tickCount + 100; // periodically refresh long paths as the battlefield changes
             } else {
+                navRequestFailed = true;
                 navRepathAt = tickCount + 10;  // retry failed/partial requests without hammering pathfinding
             }
         }
