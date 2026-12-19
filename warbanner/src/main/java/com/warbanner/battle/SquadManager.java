@@ -745,10 +745,7 @@ public class SquadManager {
     private static void drive(SoldierEntity s, Vec3 p) {
         double dx = p.x - s.getX(), dy = p.y - s.getY(), dz = p.z - s.getZ();
         if (dx * dx + dy * dy + dz * dz <= 6.25) return;
-        BlockPos tp = BlockPos.containing(p);
-        BlockPos cur = s.getNavigation().getTargetPos();
-        if (cur == null || !cur.equals(tp) || (s.getNavigation().isDone() && s.tickCount % 10 == 0))
-            s.getNavigation().moveTo(p.x, p.y, p.z, s.pace.speedMod);
+        s.navigateToSlot(p.x, p.y, p.z);
     }
 
     /** Keeps a soldier in his assigned slot so proximity changes do not make ranks swap places. */
