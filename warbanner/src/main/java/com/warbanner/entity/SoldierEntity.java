@@ -24,8 +24,8 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.DyedItemColor;
-import net.minecraft.world.level.Heightmap;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ItemAbilities;
 
@@ -79,6 +79,7 @@ public class SoldierEntity extends PathfinderMob {
     public boolean limitOn;                // contact-line movement boundary
     public double limDirX, limDirZ, limDist;
     public boolean routing;                // broken: running away, takes no orders and does not fight
+    public boolean deserting;              // a router who will leave the army instead of rallying
     public int routStart;                  // tickCount when he broke
     public int rallyLockUntil;             // cannot be routed again before this tickCount (unless morale collapses)
     public int recoverUntil;               // after rallying he only fights what is on him until this tickCount
@@ -89,7 +90,13 @@ public class SoldierEntity extends PathfinderMob {
     public int lastFlankShock;             // tickCount of the last morale hit for being hit from behind / the side
     /** 0..1 experience hook: veterans resist panic and are better leaders. Nothing awards it yet (future stage). */
     public float veterancy = 0f;
-    public boolean underAttack;            // an enemy is hitting this man right now (refreshed each squad update)
+    public boolean underAttack;            // an enemy is engaging this man (refreshed each squad update)
+    public SoldierEntity recentAttacker;    // last enemy soldier to land a hit; tactical AI uses this to react
+    public int lastAttackedTick = -1000;
+    public Vec3 fleeProgressPos;           // where a router was one squad update ago (stuck check)
+    public int fleeStill;                  // consecutive updates a router has barely moved
+    public boolean reposition;             // out of a fight: walk straight to the slot without turning to face the way he walks
+    public int idleTicks;                  // ticks spent in an engaged squad with nothing to hit
     public int slotIndex = -1;             // which formation slot he held last update (keeps ranks stable)
     public LivingEntity assistTarget;      // foe he left the line to help against, null = holding his slot
     public double assistBearing;           // world-space direction from the foe to his spot (fixed, so he does not orbit a turning foe)
@@ -107,6 +114,70 @@ public class SoldierEntity extends PathfinderMob {
     public boolean heavyAttack;
     public LivingEntity swingTarget;       // locked in when the windup starts
     private boolean enemyNear;
+
+    private BlockPos trackedNavTarget;
+    private Vec3 navProgressPosition;
+    private int navProgressTick;
+    private int navProgressNode = -1;
+    private int navRepathAt;
+    private boolean navWasInProgress;
+
+    public void navigateToSlot(double x, double y, double z) {
+        BlockPos target = BlockPos.containing(x, y, z);
+        var nav = getNavigation();
+        if (trackedNavTarget == null || !trackedNavTarget.equals(target)) {
+            trackedNavTarget = target;
+            navProgressPosition = position();
+            navProgressTick = tickCount;
+            navProgressNode = -1;
+            navRepathAt = tickCount;
+            navWasInProgress = false;
+            nav.stop();
+        } else if (tickCount - navProgressTick >= 30) {
+            var path = nav.getPath();
+            int nodeIndex = path == null ? -1 : path.getNextNodeIndex();
+            boolean advanced = nodeIndex > navProgressNode;
+            // Position alone is not enough in a crowded formation: a soldier can move slowly
+            // while still advancing through path nodes. Only treat it as blocked when neither
+            // physical movement nor navigation progress has happened.
+            boolean noProgress = navProgressPosition != null
+                    && position().distanceToSqr(navProgressPosition) < 0.16 && !advanced;
+            if (!nav.isDone() && (nav.isStuck() || noProgress)) {
+                nav.stop();
+                navRepathAt = tickCount;
+                navWasInProgress = false;
+                navProgressNode = -1;
+            } else {
+                navProgressNode = nodeIndex;
+            }
+            navProgressPosition = position();
+            navProgressTick = tickCount;
+        }
+
+        boolean wrongTarget = nav.getTargetPos() != null && !nav.getTargetPos().equals(target);
+        if (!nav.isDone()) {
+            navWasInProgress = true;
+        } else if (navWasInProgress) {
+            // A path can finish short of its destination. Retry after a brief pause rather
+            // than recalculating every tick or waiting for the full periodic refresh.
+            navWasInProgress = false;
+            navRepathAt = Math.min(navRepathAt, tickCount + 10);
+        }
+
+        if (wrongTarget || tickCount >= navRepathAt) {
+            if (nav.moveTo(x, y, z, pace.speedMod) && !nav.isDone()) {
+                navWasInProgress = true;
+                navProgressNode = -1;
+                navProgressPosition = position();
+                navProgressTick = tickCount;
+                navRepathAt = tickCount + 100; // periodically refresh long paths as the battlefield changes
+            } else {
+                nav.stop();
+                navWasInProgress = false;
+                navRepathAt = tickCount + 10;  // retry failed/empty paths without hammering pathfinding
+            }
+        }
+    }
 
     private int clientPhaseStart;          // client only: tickCount when the current phase began
 
@@ -181,13 +252,56 @@ public class SoldierEntity extends PathfinderMob {
     /** 0 walk, 1 run, 2 charge, 3 routing (client animation only). */
     public int moveMode() { return entityData.get(MOVE); }
 
-    /** A man whose body is inside blocks (hill edge, overhang, being shoved into a wall) is lifted out. */
+    /** Finds the nearest supported, collision-free spot when terrain or knockback leaves a man inside blocks. */
     private void unstick() {
-        for (int up = 1; up <= 4; up++) {
-            if (level().noCollision(this, getBoundingBox().move(0, up, 0))) { setPos(getX(), getY() + up, getZ()); return; }
+        double bestScore = Double.MAX_VALUE;
+        Vec3 best = null;
+        // Only make a small correction for a genuine block intersection. Use sub-block offsets
+        // so recovery cannot visibly snap a soldier a full block sideways or vertically.
+        double[] offsets = {0.0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75};
+        double[] vertical = {0.0, 0.25, -0.25, 0.5, -0.5};
+        for (double dx : offsets) {
+            for (double dz : offsets) {
+                for (double dy : vertical) {
+                    if (dx * dx + dy * dy + dz * dz > 0.5625) continue;
+                    double x = getX() + dx;
+                    double y = getY() + dy;
+                    double z = getZ() + dz;
+                    BlockPos feet = BlockPos.containing(x, y, z);
+                    BlockPos below = feet.below();
+                    if (!level().getFluidState(feet).isEmpty()
+                            || !level().getBlockState(below).isFaceSturdy(level(), below, net.minecraft.core.Direction.UP))
+                        continue;
+                    if (!level().noCollision(this, getBoundingBox().move(dx, dy, dz))) continue;
+                    double score = dx * dx + dz * dz + Math.abs(dy) * 1.5;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = new Vec3(x, y, z);
+                    }
+                }
+            }
         }
-        int top = level().getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, blockPosition()).getY();
-        setPos(getX(), Math.max(top, getY()), getZ());
+        if (best != null) setPos(best.x, best.y, best.z);
+    }
+
+    /**
+     * Reforming outside a fight: a man walks straight to his place at a walking pace and keeps the way he is facing
+     * until he is nearly there (the vanilla move control would swing his body round to face every step he takes, which
+     * made whole formations look like they were spinning). Falls back to pathfinding when the straight line is blocked.
+     */
+    private boolean tryWalkIn(double dx, double dy, double dz, double horizontal, LivingEntity t) {
+        if (!reposition || assistVia != null || assistTarget != null || routing) return false;
+        if (horizontal <= 0.05 || horizontal > 16.0 || Math.abs(dy) > 1.2) return false;
+        double v = Math.min(0.2 * pace.speedMod, horizontal * 0.35 + 0.03);
+        double mx = dx / horizontal * v, mz = dz / horizontal * v;
+        AABB swept = getBoundingBox().expandTowards(mx * 3.0, 0.0, mz * 3.0);
+        boolean soldierInLane = !level().getEntitiesOfClass(SoldierEntity.class, swept,
+                e -> e != this && e.isAlive()).isEmpty();
+        if (!level().noBlockCollision(this, swept) || soldierInLane) return false;
+        getNavigation().stop();
+        getMoveControl().setWantedPosition(getX(), getY(), getZ(), 0.0);    // cancel any pending turn-to-walk
+        setDeltaMovement(mx, getDeltaMovement().y, mz);
+        return true;
     }
 
     public boolean hasShield() {
@@ -241,18 +355,28 @@ public class SoldierEntity extends PathfinderMob {
         else if (!want && isUsingItem()) stopUsingItem();
     }
 
+    /**
+     * The enemy who landed a hit on this man in the last 1.5 s, if he is close and outside the man's front arc. Facing
+     * him is purely local: the soldier's slot, his target choice and the squad's facing are all left alone, so one man
+     * being stabbed in the back does not turn the formation or pull him out of the line.
+     */
+    private SoldierEntity rearThreat() {
+        SoldierEntity a = recentAttacker;
+        if (a == null || !a.isAlive() || a.level() != level() || a.team == team) return null;
+        int elapsed = tickCount - lastAttackedTick;
+        if (elapsed < 0 || elapsed > 30 || distanceToSqr(a) > (unit.reach + 3.0) * (unit.reach + 3.0)) return null;
+        double dx = a.getX() - getX(), dz = a.getZ() - getZ(), len = Math.sqrt(dx * dx + dz * dz);
+        if (len < 1e-3) return null;
+        double yr = yBodyRot * Mth.DEG_TO_RAD;
+        double front = (dx * -Math.sin(yr) + dz * Math.cos(yr)) / len;      // 1 = straight ahead
+        return front < 0.3 ? a : null;
+    }
+
     private void face(LivingEntity t) {
         float yaw = (float) (Mth.atan2(t.getZ() - getZ(), t.getX() - getX()) * Mth.RAD_TO_DEG) - 90f;
         setYRot(Mth.approachDegrees(getYRot(), yaw, 20f));
         setYBodyRot(getYRot());
         setYHeadRot(getYRot());
-    }
-
-    @Override
-    public void aiStep() {
-        // cancel any path the combat AI set, so a man in the ranks cannot run off after a foe
-        if (!level().isClientSide && slot != null && distanceToSqr(slot) <= 6.25) getNavigation().stop();
-        super.aiStep();
     }
 
     @Override
@@ -267,13 +391,15 @@ public class SoldierEntity extends PathfinderMob {
         if (tickCount % 40 == 0 && !SquadManager.isSoldier(getUUID())) { discard(); return; }
 
         if (WarBanner.kingdomCombat()) {
-            if (getTarget() != combatTarget) setTarget(combatTarget);   // its AI fights whoever we assign
+            LivingEntity assigned = combatTarget;
+            if (reposition && assigned != null && distanceToSqr(assigned) > (unit.reach + 1.0) * (unit.reach + 1.0)) assigned = null;
+            if (getTarget() != assigned) setTarget(assigned);   // do not let a distant defender cancel an explicit move
         } else {
             CombatService.tick(this);
             updateShield();
         }
 
-        if (phase() == CombatState.STAGGERED) {       // reeling: no walking, no attacking
+        if (phase() == CombatState.STAGGERED && !routing) { // a broken man must still be able to flee while staggered
             getNavigation().stop();
             return;
         }
@@ -283,12 +409,17 @@ public class SoldierEntity extends PathfinderMob {
         if (assistTarget != null && (!assistTarget.isAlive() || assistTarget.level() != level())) assistTarget = null;
         if (slot == null) return;                      // routing: the squad manager drives us
 
-        // standing at his post but still short of his foe: tells the squad AI to give him another one
-        if (t != null && assistVia == null && distanceToSqr(slot) < 4.0 && distanceToSqr(t) > (unit.reach + 0.9) * (unit.reach + 0.9)) stareTicks++;
+        // Only abandon a target when it is genuinely outside this soldier's engagement leash.
+        // Being a little short of weapon reach is normal in a crowded frontage; clearing that target
+        // every two seconds made men repeatedly stop, reacquire the same enemy, and start again.
+        double staleTargetRange = unit.reach + leash() + 2.0;
+        if (t != null && assistVia == null && distanceToSqr(slot) < 4.0
+                && distanceToSqr(t) > staleTargetRange * staleTargetRange
+                && getNavigation().isDone()) stareTicks++;
         else stareTicks = 0;
 
         double goalX = slot.x, goalZ = slot.z;
-        if (t != null) {
+        if (t != null && !reposition) {
             getLookControl().setLookAt(t, 30f, 30f);
             // footwork: step in to strike, fall back into rank while recovering, never leave the slot by much
             if (phase() != CombatState.RECOVERY && assistVia == null) {
@@ -309,23 +440,57 @@ public class SoldierEntity extends PathfinderMob {
                 goalZ -= (projection - limDist) * limDirZ;
             }
         }
-        double dx = goalX - getX(), dz = goalZ - getZ(), d2 = dx * dx + dz * dz;
-        if (d2 <= 6.25) {                              // shuffle without turning our back on the enemy
-            getNavigation().stop();
-            double d = Math.sqrt(d2), v = Math.min(pace.closeSpeed, d * 0.35);
-            if (d > 0.05) setDeltaMovement(dx / d * v, getDeltaMovement().y, dz / d * v);
-            else setDeltaMovement(0, getDeltaMovement().y, 0);
-            if (t != null) face(t);
-            else {                                      // turn to the formation's facing smoothly, never snap
-                float y = Mth.approachDegrees(getYRot(), slotYaw, 6f);
-                setYRot(y); setYBodyRot(y); setYHeadRot(y);
+        double dx = goalX - getX(), dy = slot.y - getY(), dz = goalZ - getZ();
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        double d2 = dx * dx + dy * dy + dz * dz;
+        boolean walkedIn = tryWalkIn(dx, dy, dz, horizontal, t);
+        if (walkedIn) {
+            // moved: formation walk-in
+        } else if (d2 <= 6.25 && Math.abs(dy) <= 0.75) {
+            if (horizontal <= 0.05) {
+                getNavigation().stop();
+                setDeltaMovement(0.0, getDeltaMovement().y, 0.0);
+            } else {
+                // Use a slow final shuffle only when the complete movement sweep is collision-free.
+                // If a wall, fence, or ledge blocks it, hand the approach back to pathfinding.
+                double v = Math.min(pace.closeSpeed, horizontal * 0.35);
+                double mx = dx / horizontal * v, mz = dz / horizontal * v;
+                AABB swept = getBoundingBox().expandTowards(mx, 0.0, mz);
+                boolean soldierInLane = !level().getEntitiesOfClass(SoldierEntity.class, swept,
+                        e -> e != this && e.isAlive()).isEmpty();
+                if (level().noBlockCollision(this, swept) && !soldierInLane) {
+                    getNavigation().stop();
+                    setDeltaMovement(mx, getDeltaMovement().y, mz);
+                } else {
+                    navigateToSlot(goalX, slot.y, goalZ);
+                }
             }
-        } else if (d2 <= 36.0) {                       // use navigation even while catching up; direct steering gets stuck on small terrain
-            BlockPos targetPos = BlockPos.containing(goalX, slot.y, goalZ);
-            BlockPos currentTarget = getNavigation().getTargetPos();
-            if (currentTarget == null || !currentTarget.equals(targetPos) || getNavigation().isDone())
-                getNavigation().moveTo(goalX, slot.y, goalZ, pace.speedMod);
-        }                                              // farther: the squad manager's pathfinding drives us
+        } else if (d2 <= 36.0) {
+            // Restore the older, responsive close-range steering. Navigation remains the fallback
+            // when a wall, fence, or terrain edge blocks the soldier's short approach.
+            double distance = Math.sqrt(d2);
+            double step = Math.min(0.35, distance * 0.25);
+            double mx = distance > 0.05 ? dx / distance * step : 0.0;
+            double mz = distance > 0.05 ? dz / distance * step : 0.0;
+            AABB swept = getBoundingBox().expandTowards(mx * 2.0, 0.0, mz * 2.0);
+            boolean soldierInLane = !level().getEntitiesOfClass(SoldierEntity.class, swept,
+                    e -> e != this && e.isAlive()).isEmpty();
+            if (level().noBlockCollision(this, swept) && !soldierInLane) {
+                getNavigation().stop();
+                getMoveControl().setWantedPosition(goalX, slot.y, goalZ, pace.speedMod);
+            } else {
+                navigateToSlot(goalX, slot.y, goalZ);
+            }
+        } else {
+            navigateToSlot(goalX, slot.y, goalZ);
+        }
+        SoldierEntity rear = rearThreat();
+        if (rear != null) face(rear);                   // someone behind / beside him just hit him: turn to him, keep his place
+        else if (t != null && (!reposition || distanceToSqr(t) <= (unit.reach + 1.0) * (unit.reach + 1.0))) face(t);
+        else {                                          // turn to the formation's facing smoothly, never snap
+            float y = Mth.approachDegrees(getYRot(), walkedIn && horizontal > 1.5 ? getYRot() : slotYaw, 6f);
+            setYRot(y); setYBodyRot(y); setYHeadRot(y);
+        }
 
         if (limitOn) {
             double over = getX() * limDirX + getZ() * limDirZ - limDist;

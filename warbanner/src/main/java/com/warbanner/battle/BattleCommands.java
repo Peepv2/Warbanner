@@ -121,15 +121,37 @@ public class BattleCommands {
         return sq.id;
     }
 
+    /** Routers: how many are actually moving, and what the ones standing still are doing. */
+    private static String routerReport(net.minecraft.server.MinecraftServer server, Squad sq) {
+        var level = server.getLevel(sq.dimension);
+        if (level == null) return "";
+        int moving = 0, standing = 0, navDone = 0, hit = 0, staggered = 0;
+        for (java.util.UUID id : sq.members) {
+            if (!(level.getEntity(id) instanceof com.warbanner.entity.SoldierEntity so) || !so.routing) continue;
+            double step = Math.hypot(so.getX() - so.xo, so.getZ() - so.zo);
+            if (step > 0.05) { moving++; continue; }
+            standing++;
+            if (so.getNavigation().isDone()) navDone++;
+            if (so.hurtTime > 0) hit++;
+            if (so.phase() == CombatState.STAGGERED) staggered++;
+        }
+        if (moving + standing == 0) return "";
+        return " | routers: moving " + moving + ", standing " + standing
+                + (standing > 0 ? " (nav idle " + navDone + ", just hit " + hit + ", staggered " + staggered + ")" : "");
+    }
+
     private static int debug(CommandContext<CommandSourceStack> c) {
-        c.getSource().sendSuccess(() -> Component.literal("Warbanner build 4.6 (kits, shield push, rally fix) | Kingdom Come Combat loaded: " + WarBanner.kingdomCombat()
+        c.getSource().sendSuccess(() -> Component.literal("Warbanner build 4.8 (audit: rear-threat facing, idle reasons, router diagnostics) | Kingdom Come Combat loaded: " + WarBanner.kingdomCombat()
                 + " | KCC attack-turn bridge active: " + KccBridge.active() + " | contact lines: " + ContactLine.active()), false);
         for (Squad s : SquadManager.all())
             c.getSource().sendSuccess(() -> Component.literal("#" + s.id + " ordered " + s.pace.label + " / holding "
                     + s.effPace.label + (s.winded ? " (winded)" : "") + " stamina " + s.staminaPct + "%"
                     + " avg morale " + s.morale + " (" + s.moraleStage() + ") confident/worried/shaken/routing "
                     + s.confidentN + "/" + s.worriedN + "/" + s.shakenN + "/" + s.routingN
-                    + (s.engaged ? " engaged" : "") + (s.yielding ? " yielding" : "")), false);
+                    + (s.engaged ? " engaged" : "") + (s.yielding ? " yielding" : "")
+                    + " | in line: fighting " + s.fightN + ", idle " + s.idleN + ", assisting " + s.assistN
+                    + (s.idleWhy.isEmpty() ? "" : " | idle because: " + s.idleWhy)
+                    + routerReport(c.getSource().getServer(), s)), false);
         return 1;
     }
 

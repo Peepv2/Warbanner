@@ -6,7 +6,10 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.phys.AABB;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * Individual morale (0-100) and routing. Every soldier carries his own morale and decides for himself when to break.
@@ -75,10 +78,15 @@ final class Morale {
 
     // ------------------------------------------------------------------ periodic update (every 2 s)
 
-    private static double nearestDist(SoldierEntity s, List<SoldierEntity> threats) {
+    private static double nearestThreatDistance(SoldierEntity s) {
+        // The squad threat snapshot is centred on its formation. A router may be far from
+        // that centre, so use his actual surroundings when deciding whether he is safe to rally.
+        AABB area = s.getBoundingBox().inflate(SAFE_DIST);
         double best = Double.MAX_VALUE;
-        for (SoldierEntity e : threats) best = Math.min(best, s.distanceToSqr(e));
-        return best == Double.MAX_VALUE ? Double.MAX_VALUE : Math.sqrt(best);
+        for (SoldierEntity e : s.level().getEntitiesOfClass(SoldierEntity.class, area,
+                enemy -> enemy != s && enemy.isAlive() && enemy.team != s.team && !enemy.routing))
+            best = Math.min(best, s.distanceToSqr(e));
+        return best == Double.MAX_VALUE ? SAFE_DIST + 1.0 : Math.sqrt(best);
     }
 
     private static boolean isolated(SoldierEntity s, List<SoldierEntity> all) {
@@ -92,7 +100,8 @@ final class Morale {
         return n;
     }
 
-    static void tick(List<SoldierEntity> all, List<SoldierEntity> threats, SoldierEntity leader, TacticalAI.Context ctx) {
+    static void tick(List<SoldierEntity> all, List<SoldierEntity> threats, SoldierEntity leader,
+                     TacticalAI.Context ctx, Map<UUID, Double> threatDistances) {
         int holding = 0;
         for (SoldierEntity s : all) if (!s.routing) holding++;
         double ratio = threats.isEmpty() ? 99.0 : (double) holding / threats.size();
@@ -100,7 +109,7 @@ final class Morale {
         for (SoldierEntity s : all) {
             double lead = leaderInfluence(s, leader);
             if (s.routing) {                                   // a fleeing man calms down once he is clear of the enemy
-                int d = nearestDist(s, threats) > SAFE_DIST ? 4 : 0;
+                int d = threatDistances.getOrDefault(s.getUUID(), SAFE_DIST) > SAFE_DIST ? 4 : 0;
                 add(s, d + (int) Math.round(3 * lead));
                 continue;
             }
@@ -122,7 +131,17 @@ final class Morale {
     static void update(Squad sq, List<SoldierEntity> all, List<SoldierEntity> threats, boolean slowTick, TacticalAI.Context ctx) {
         SoldierEntity leader = null;
         if (sq.leader != null) for (SoldierEntity s : all) if (s.getUUID().equals(sq.leader)) { leader = s; break; }
-        if (slowTick) tick(all, threats, leader, ctx);
+        // Reuse one local threat scan for both morale recovery and the rally decision.
+        // Most routed soldiers are not yet eligible to rally, so avoid querying their area at all.
+        Map<UUID, Double> threatDistances = new HashMap<>();
+        for (SoldierEntity s : all) {
+            if (!s.routing) continue;
+            boolean rallyEligible = !s.deserting && s.tickCount - s.routStart >= MIN_FLEE_TICKS
+                    && s.morale >= RALLY_AT;
+            if (slowTick || rallyEligible)
+                threatDistances.put(s.getUUID(), nearestThreatDistance(s));
+        }
+        if (slowTick) tick(all, threats, leader, ctx, threatDistances);
 
         // Low morale is an individual warning, not an automatic one-man rout.
         // A squad breaks when its standing morale collapses, several men have already fled,
@@ -140,10 +159,15 @@ final class Morale {
         for (SoldierEntity s : all) {
             if (!s.routing) {
                 boolean locked = s.tickCount < s.rallyLockUntil;
-                if (s.morale <= ROUT_AT && (squadBreaking || s.morale <= HARD_ROUT)
-                        && (!locked || s.morale <= HARD_ROUT)) startRout(s);
-            } else if (s.tickCount - s.routStart >= MIN_FLEE_TICKS && s.morale >= RALLY_AT
-                    && (nearestDist(s, threats) > SAFE_DIST || s.morale >= RALLY_AT + 20)) {
+                // A single man at rock-bottom morale does not abandon an otherwise steady, even fight.
+                // Severe individual panic can break through only after the squad is already losing men
+                // or is badly outnumbered.
+                boolean hardShock = s.morale <= HARD_ROUT
+                        && (alreadyRouted > 0 || threats.size() >= all.size() * 1.5);
+                if (s.morale <= ROUT_AT && (squadBreaking || hardShock)
+                        && (!locked || hardShock)) startRout(s);
+            } else if (!s.deserting && s.tickCount - s.routStart >= MIN_FLEE_TICKS && s.morale >= RALLY_AT
+                    && threatDistances.getOrDefault(s.getUUID(), SAFE_DIST) > SAFE_DIST) {
                 rally(s);
             }
         }
@@ -151,6 +175,7 @@ final class Morale {
 
     private static void startRout(SoldierEntity s) {
         s.routing = true;
+        s.deserting = s.getRandom().nextFloat() < 0.22f; // some broken men abandon the army permanently
         s.routStart = s.tickCount;
         s.fleeGoal = null; s.lastFleePos = null;
         s.combatTarget = null; s.assistTarget = null; s.assistVia = null; s.slot = null;

@@ -2,6 +2,8 @@ package com.warbanner.battle;
 
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -27,6 +29,8 @@ public class Squad {
     public boolean settled = true;
     public boolean engaged;      // fighting in formation
     public int engagedTarget;    // enemy squad whose bearing is locked for this engagement
+    public final java.util.Map<String, Integer> idleWhy = new java.util.HashMap<>();   // debug: why idle men are idle
+    public int fightN, idleN, assistN; // last update: men with a foe / without / out of the line assisting (debug)
     public boolean yielding;     // losing the contact-line push; do not advance into the enemy
     public boolean regrouping;  // broken squad has disengaged and is reforming at a safer position
     public Pace regroupPace = Pace.WALK; // pace to restore after the regroup run
@@ -45,6 +49,17 @@ public class Squad {
     public int shieldCount, shoveReady;// shield-bearers / how many can push right now (HUD)
     public Vec3 goal;                   // where the anchor is marching to (null = arrived)
     public float goalYaw = Float.NaN;   // facing to take up on arrival (NaN = keep heading)
+    public boolean moveOrderActive;     // explicit player move: reach the new slots before resuming normal engagement
+    public Path formationPath;           // shared route for the formation anchor, not an individual soldier
+    public BlockPos formationPathTarget;
+    public int formationPathNode;
+    public int formationPathRefreshAt;
+    public Vec3 formationProgressPosition;
+    public int formationProgressTick;
+    public int formationProgressNode = -1;
+    public int travelWidth;             // temporary frontage while marching through a narrow passage; 0 = normal
+    public int travelWidthCandidate;
+    public int travelWidthCandidateTicks;
 
     public int effectiveWidth() { return width > 0 ? width : formation.defaultWidth(); }
 

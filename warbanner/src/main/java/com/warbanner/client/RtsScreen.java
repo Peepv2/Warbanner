@@ -52,6 +52,8 @@ public class RtsScreen extends Screen {
     private boolean leftDown, rightDown;
     private double dragX, dragY, curX, curY;
     private Vec3 orderStart;
+    private Vec3 orderBasisAnchor;
+    private float orderBasisYaw;
 
     // HUD (drawn in a scaled "virtual" space so it stays compact at any GUI scale)
     private float S = 0.7f;
@@ -130,7 +132,9 @@ public class RtsScreen extends Screen {
         if (marker != null) return;
         var mc = this.minecraft;
         marker = EntityType.MARKER.create(mc.level);
-        cam = prevCam = mc.player.position().add(0, camHeight, 0);
+        int ground = mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING,
+                Mth.floor(mc.player.getX()), Mth.floor(mc.player.getZ()));
+        cam = prevCam = new Vec3(mc.player.getX(), ground + camHeight, mc.player.getZ());
         yaw = prevYaw = mc.player.getYRot();
         prevType = mc.options.getCameraType();
         mc.options.setCameraType(CameraType.FIRST_PERSON);
@@ -184,7 +188,8 @@ public class RtsScreen extends Screen {
         if (bound(w, RtsKeys.ROTATE_RIGHT)) yaw += 4f;
         double nx = cam.x + mx * speed, nz = cam.z + mz * speed;
         int ground = mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, Mth.floor(nx), Mth.floor(nz));
-        double ny = Mth.lerp(0.3, cam.y, ground + camHeight);
+        double targetY = ground + camHeight;
+        double ny = Math.abs(targetY - cam.y) < 0.02 ? targetY : Mth.lerp(0.3, cam.y, targetY);
         cam = new Vec3(nx, ny, nz);
         applyCamera();
         if (++tickCounter % 20 == 0) refreshMinimap();
@@ -305,8 +310,9 @@ public class RtsScreen extends Screen {
         List<Integer> counts = new ArrayList<>();
         for (SquadInfo ci : sel) counts.add(ci.count());
         SquadInfo f0 = sel.get(0);
-        List<OrderLayout.Slot> layout = OrderLayout.compute(counts, orderStart, end,
-                new Vec3(f0.x(), f0.y(), f0.z()), f0.yaw());
+        Vec3 basisAnchor = orderBasisAnchor != null ? orderBasisAnchor : new Vec3(f0.x(), f0.y(), f0.z());
+        float basisYaw = orderBasisAnchor != null ? orderBasisYaw : f0.yaw();
+        List<OrderLayout.Slot> layout = OrderLayout.compute(counts, orderStart, end, basisAnchor, basisYaw);
         if (dragging) {
             double[] pa = project(orderStart, v), pb = project(OrderLayout.clampEnd(counts, orderStart, end), v);
             if (pa != null && pb != null) dotted(g, pa, pb);
@@ -633,7 +639,19 @@ public class RtsScreen extends Screen {
                         enemy.id(), 0, 0, 0, 0, 0, 0));
                 return true;
             }
-            rightDown = true; dragX = mx; dragY = my; orderStart = groundPick(mx, my); return true;
+            rightDown = true; dragX = mx; dragY = my; orderStart = groundPick(mx, my);
+            orderBasisAnchor = null;
+            for (int id : ClientState.selected) {
+                for (SquadInfo squad : ClientState.squads) if (squad.id() == id) {
+                    // Freeze short-order facing at mouse-down; live squad syncs otherwise
+                    // make an idle placement preview rotate while it is being held.
+                    orderBasisAnchor = new Vec3(squad.x(), squad.y(), squad.z());
+                    orderBasisYaw = squad.yaw();
+                    break;
+                }
+                if (orderBasisAnchor != null) break;
+            }
+            return true;
         }
         return super.mouseClicked(mx, my, button);
     }
@@ -651,6 +669,7 @@ public class RtsScreen extends Screen {
             rightDown = false;
             Vec3 start = orderStart, end = groundPick(mx, my);
             orderStart = null;
+            orderBasisAnchor = null;
             if (start == null || ClientState.selected.isEmpty()) return true;
             if (end == null || Math.hypot(mx - dragX, my - dragY) <= 6) end = start;
             PacketDistributor.sendToServer(new OrderPayload(0, new ArrayList<>(ClientState.selected),

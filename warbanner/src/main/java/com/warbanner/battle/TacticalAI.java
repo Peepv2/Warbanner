@@ -31,17 +31,20 @@ final class TacticalAI {
     static final class Context {
         final Map<UUID, Integer> loads = new HashMap<>();        // foe -> friends (any squad) assigned to him
         final Map<UUID, Integer> pressure = new HashMap<>();     // man -> enemies currently on him
-        final Map<UUID, List<Vec3>> claims = new HashMap<>();    // foe -> where his attackers stand / will stand
+        final Map<UUID, Map<UUID, Vec3>> claims = new HashMap<>(); // foe -> soldier -> claimed approach position
     }
 
     static Context begin(Collection<List<SoldierEntity>> squads) {
         Context c = new Context();
         for (List<SoldierEntity> l : squads) {
             for (SoldierEntity s : l) {
+                if (s.routing) continue; // routed men do not reserve attackers or formation pressure
                 LivingEntity t = s.combatTarget;
-                if (t == null || !t.isAlive()) continue;
+                // Entity references can outlive a teleport or dimension transfer. They must not
+                // reserve attackers or contribute pressure in a world where the target cannot fight.
+                if (t == null || !t.isAlive() || t.level() != s.level()) continue;
                 c.loads.merge(t.getUUID(), 1, Integer::sum);
-                c.claims.computeIfAbsent(t.getUUID(), k -> new ArrayList<>()).add(s.position());
+                c.claims.computeIfAbsent(t.getUUID(), k -> new HashMap<>()).put(s.getUUID(), s.position());
                 // Pressure belongs to the soldier being attacked, not the enemy he is attacking.
                 if (t instanceof SoldierEntity victim && victim.team != s.team
                         && s.distanceToSqr(victim) <= sq(s.unit.reach + 2.5))
@@ -68,10 +71,14 @@ final class TacticalAI {
 
     /** Max friends on one foe: grows with our numerical edge; a distracted or shielded foe takes one more. */
     static int cap(double ratio, boolean occupied, boolean shielded) {
-        int base = ratio >= 2.5 ? 4 : ratio >= 1.5 ? 3 : 2;
+        // Keep even fights distributed: one attacker on an unoccupied foe, two on a foe
+        // already busy fighting, and larger groups only when we have a clear numerical edge.
+        int base = ratio >= 2.5 ? 3 : ratio >= 1.5 ? 2 : 1;
+        // Even at parity, a busy defender can handle a second opponent approaching from a different lane.
+        // Keep the extra attacker bounded so this opens the rear rank without creating a dogpile.
         if (occupied) base++;
-        if (shielded) base++;
-        return Math.min(5, base);
+        if (shielded && ratio >= 2.5) base++;
+        return Math.min(4, base);
     }
 
     /** Negative = attractive: rear -4, flank -2, front 0 (+3 straight into a shield). */
@@ -89,36 +96,201 @@ final class TacticalAI {
         return s.avoidTarget != null && s.tickCount < s.avoidUntil && s.avoidTarget.equals(c.getUUID());
     }
 
-    /** A holder may leave his post only to intercept an enemy actively attacking a nearby ally. */
-    private static boolean defendingAlly(SoldierEntity s, SoldierEntity foe) {
+    /** Returns the nearest friendly physically occupying the attack lane to this foe. */
+    private static SoldierEntity laneBlocker(SoldierEntity s, SoldierEntity foe, List<SoldierEntity> friendlies) {
+        double dx = foe.getX() - s.getX(), dz = foe.getZ() - s.getZ();
+        double lengthSq = dx * dx + dz * dz;
+        if (lengthSq < 1.0e-4) return null;
+        SoldierEntity blocker = null;
+        double nearest = Double.MAX_VALUE;
+        for (SoldierEntity ally : friendlies) {
+            if (ally == s || !ally.isAlive() || Math.abs(ally.getY() - s.getY()) > 1.25) continue;
+            double ax = ally.getX() - s.getX(), az = ally.getZ() - s.getZ();
+            double along = (ax * dx + az * dz) / lengthSq;
+            if (along <= 0.15 || along >= 0.9) continue;
+            double sideX = ax - dx * along, sideZ = az - dz * along;
+            double sideSq = sideX * sideX + sideZ * sideZ;
+            if (sideSq >= 0.55 * 0.55) continue;
+            double distance = along * along * lengthSq;
+            if (distance < nearest) { nearest = distance; blocker = ally; }
+        }
+        return blocker;
+    }
+
+    /** True when one of our own soldiers physically occupies the attack lane to this foe. */
+    private static boolean friendlyBlocksLane(SoldierEntity s, SoldierEntity foe, List<SoldierEntity> friendlies) {
+        return laneBlocker(s, foe, friendlies) != null;
+    }
+
+    /**
+     * A rear-rank soldier steps around the ally blocking his approach, then resumes the normal
+     * attack ring. Choose the clearer side so he does not just walk into another teammate.
+     */
+    private static Vec3 allyBypassWaypoint(SoldierEntity s, SoldierEntity foe, SoldierEntity blocker,
+                                           List<SoldierEntity> friendlies, UnaryOperator<Vec3> ground) {
+        double dx = foe.getX() - s.getX(), dz = foe.getZ() - s.getZ();
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (length < 1.0e-3) return null;
+        double ux = dx / length, uz = dz / length;
+        double sideX = -uz, sideZ = ux;
+        double along = ((blocker.getX() - s.getX()) * dx + (blocker.getZ() - s.getZ()) * dz)
+                / (length * length);
+        double forward = Math.min(1.8, Math.max(0.7, (1.0 - along) * length + 0.5));
+        Vec3 best = null;
+        double bestCost = Double.MAX_VALUE;
+        for (double side : new double[]{1.0, -1.0}) {
+            Vec3 p = ground.apply(new Vec3(blocker.getX() + ux * forward + sideX * side * 1.2,
+                    blocker.getY(), blocker.getZ() + uz * forward + sideZ * side * 1.2));
+            if (Math.abs(p.y - s.getY()) > 1.6) continue;
+            Vec3 delta = p.subtract(s.position());
+            if (!s.level().noCollision(s, s.getBoundingBox().move(delta.x, delta.y, delta.z))) continue;
+            double clearance = Double.MAX_VALUE;
+            for (SoldierEntity ally : friendlies) {
+                if (ally == s || ally == blocker || !ally.isAlive()) continue;
+                clearance = Math.min(clearance, p.distanceToSqr(ally.position()));
+            }
+            double crowdPenalty = clearance < 2.25 ? (2.25 - clearance) * 4.0 : 0.0;
+            double cost = Math.sqrt(s.distanceToSqr(p)) + crowdPenalty;
+            if (cost < bestCost) { bestCost = cost; best = p; }
+        }
+        return best;
+    }
+
+    /** Prevent routine attacks through the rear of an intact enemy formation; exposed flanks remain valid. */
+    private static boolean behindIntactFormation(SoldierEntity attacker, SoldierEntity foe) {
+        Squad formation = SquadManager.get(foe.squadId);
+        if (formation == null || formation.routed || formation.members.size() < 3 || formation.centroid == null)
+            return false;
+        double yaw = formation.yaw * Mth.DEG_TO_RAD;
+        double fx = -Math.sin(yaw), fz = Math.cos(yaw);
+        double lx = Math.cos(yaw), lz = Math.sin(yaw);
+        double dx = attacker.getX() - formation.centroid.x;
+        double dz = attacker.getZ() - formation.centroid.z;
+        double behind = dx * fx + dz * fz;
+        double lateral = dx * lx + dz * lz;
+        double halfWidth = formation.effectiveWidth() * Formation.SPACING * 0.5 + 2.5;
+        return behind < -2.0 && Math.abs(lateral) <= halfWidth;
+    }
+
+    /** A nearby reserve may reinforce an ally; an already-engaged man only abandons his own fight in a crisis. */
+    static boolean defendingAlly(SoldierEntity s, SoldierEntity foe, Context ctx) {
         if (!(foe.combatTarget instanceof SoldierEntity victim) || victim.team != s.team || victim == s) return false;
-        return s.distanceToSqr(victim) <= 36.0;
+        if (foe.distanceToSqr(victim) > sq(foe.unit.reach + 2.5)
+                || s.distanceToSqr(victim) > 36.0 || s.distanceToSqr(foe) > 64.0) return false;
+
+        int pressure = ctx.pressure.getOrDefault(victim.getUUID(), 0);
+        boolean critical = pressure >= 2 || victim.phase() == CombatState.STAGGERED
+                || victim.getHealth() <= victim.getMaxHealth() * 0.45f;
+        boolean reserve = s.combatTarget == null || s.combatTarget == foe || s.assistTarget == foe;
+        return critical || reserve;
+    }
+
+    /** An engaged soldier may leave his own fight only to answer a separate, nearby crisis. */
+    /**
+     * Why a man with nothing to hit has nothing to hit (diagnostic only; nothing here changes behaviour). Looks at the
+     * nearest living enemy and names the first rule that excludes him.
+     */
+    static String idleReason(SoldierEntity s, Vec3 slotPos, List<SoldierEntity> threats, Context ctx, double ratio) {
+        SoldierEntity nearest = null;
+        double nd = Double.MAX_VALUE;
+        for (SoldierEntity c : threats) {
+            if (!c.isAlive()) continue;
+            double d = s.distanceToSqr(c);
+            if (d < nd) { nd = d; nearest = c; }
+        }
+        if (nearest == null) return "no-enemy";
+        List<SoldierEntity> friendlies = s.level().getEntitiesOfClass(SoldierEntity.class,
+                s.getBoundingBox().inflate(8.0), ally -> ally != s && ally.isAlive() && ally.team == s.team);
+        if (blocked(s, nearest)) return "avoiding-target";
+        if (behindIntactFormation(s, nearest)) return "behind-enemy-formation";
+        if (friendlyBlocksLane(s, nearest, friendlies)) return "ally-in-lane";
+        double near = SoldierEntity.standOff(s.unit) + s.leash() + 0.3;
+        if (Math.sqrt(nd) > Math.max(near, 8.0)) return "too-far(" + (int) Math.sqrt(nd) + "b)";
+        if (score(s, nearest, Math.sqrt(nd), ctx, ratio) == Double.MAX_VALUE) return "attacker-cap";
+        return "other";
+    }
+
+    static boolean shouldPeelForSupport(SoldierEntity s, List<SoldierEntity> threats, Context ctx) {
+        // A man who was just hit must defend himself before peeling away to help another ally.
+        if (s.combatTarget == null || s.assistTarget != null || isRecentAttacker(s, s.recentAttacker)) return false;
+        for (SoldierEntity foe : threats) {
+            if (foe != s.combatTarget && defendingAlly(s, foe, ctx)) return true;
+        }
+        return false;
+    }
+
+    /** True only for a live, nearby enemy that actually landed a hit on this soldier very recently. */
+    static boolean isRecentAttacker(SoldierEntity s, SoldierEntity foe) {
+        if (foe == null || foe != s.recentAttacker || !foe.isAlive() || foe.level() != s.level()
+                || foe.team == s.team) return false;
+        int elapsed = s.tickCount - s.lastAttackedTick;
+        return elapsed >= 0 && elapsed <= 30
+                && s.distanceToSqr(foe) <= sq(Math.max(8.0, s.unit.reach + 5.0));
     }
 
     /** Lower is better. MAX_VALUE = this foe already has all the attackers he should. */
     private static double score(SoldierEntity s, SoldierEntity c, double dist, Context ctx, double ratio) {
+        return score(s, c, dist, ctx, ratio, false);
+    }
+
+    /** A recent hit or a blocked rear-rank approach may use one controlled attacker-cap exception. */
+    private static double score(SoldierEntity s, SoldierEntity c, double dist, Context ctx, double ratio,
+                                boolean selfDefense) {
+        return score(s, c, dist, ctx, ratio, selfDefense, false);
+    }
+
+    private static double score(SoldierEntity s, SoldierEntity c, double dist, Context ctx, double ratio,
+                                boolean selfDefense, boolean laneBypass) {
         boolean occ = occupied(c);
         boolean mine = c == s.combatTarget || c == s.assistTarget;
+        boolean support = defendingAlly(s, c, ctx);
         int load = ctx.loads.getOrDefault(c.getUUID(), 0) - (mine ? 1 : 0);
-        if (load >= cap(ratio, occ, c.unit.shielded)) return Double.MAX_VALUE;
+        // A genuine rescue may add one fighter beyond the normal target cap, never an unlimited dogpile.
+        int targetCap = cap(ratio, occ, c.unit.shielded) + (support ? 1 : 0);
+        // Self-defense is urgent; a rear-rank bypass gets only one additional assignment for a blocked lane.
+        int extra = selfDefense || laneBypass || (s.idleTicks > 80 && !support) ? 1 : 0;
+        if (load >= targetCap + extra) return Double.MAX_VALUE;
         return dist
                 + 0.9 * load
                 + 0.35 * angleBonus(s, c)
-                - (occ ? 1.6 : 0.0)
                 - (attackingPressured(c, ctx) ? 2.2 : 0.0)
-                - (c.combatTarget == s ? 1.5 : 0.0)            // hit back at whoever is hitting me
-                - (mine ? 2.0 : 0.0);            // retain a valid target unless another foe is clearly better
+                - (c.combatTarget == s ? 3.0 : 0.0)            // strongly prefer returning to an enemy already engaging this soldier
+                - (support ? 3.0 : 0.0)                       // reinforce an ally under pressure
+                - (mine ? 2.0 : 0.0);                          // retain a valid target unless another foe is clearly better
     }
 
     // ------------------------------------------------------------------ bookkeeping
 
     static void retarget(Context ctx, SoldierEntity s, LivingEntity t) {
-        if (s.combatTarget == t) return;
-        if (s.combatTarget != null) ctx.loads.merge(s.combatTarget.getUUID(), -1, Integer::sum);
+        retarget(ctx, s, t, s.position());
+    }
+
+    /** The assist system reserves the spot a man is travelling to, not the rank position he is leaving. */
+    private static void retarget(Context ctx, SoldierEntity s, LivingEntity t, Vec3 claimPosition) {
+        if (s.combatTarget == t) {
+            // Keep this soldier's reservation attached to his UUID. Coordinate-only removal can
+            // accidentally erase a nearby teammate's approach claim in a crowded formation.
+            if (t != null) {
+                Map<UUID, Vec3> claims = ctx.claims.computeIfAbsent(t.getUUID(), k -> new HashMap<>());
+                Vec3 previous = claims.put(s.getUUID(), claimPosition);
+                if (previous == null) ctx.loads.merge(t.getUUID(), 1, Integer::sum);
+            }
+            return;
+        }
+        if (s.combatTarget != null) {
+            UUID oldId = s.combatTarget.getUUID();
+            Map<UUID, Vec3> oldClaims = ctx.claims.get(oldId);
+            // A stale / unloaded / cross-dimension target may have been excluded by begin().
+            // Only release a load when this soldier actually owned a reservation in this context.
+            if (oldClaims != null && oldClaims.remove(s.getUUID()) != null) {
+                ctx.loads.computeIfPresent(oldId, (id, count) -> count <= 1 ? null : count - 1);
+                if (oldClaims.isEmpty()) ctx.claims.remove(oldId);
+            }
+        }
         s.combatTarget = t;
         if (t != null) {
             ctx.loads.merge(t.getUUID(), 1, Integer::sum);
-            ctx.claims.computeIfAbsent(t.getUUID(), k -> new ArrayList<>()).add(s.position());
+            ctx.claims.computeIfAbsent(t.getUUID(), k -> new HashMap<>()).put(s.getUUID(), claimPosition);
         }
     }
 
@@ -128,6 +300,8 @@ final class TacticalAI {
             s.avoidTarget = s.combatTarget.getUUID();
             s.avoidUntil = s.tickCount + AVOID_TICKS;
             s.assistTarget = null;
+            s.assistVia = null;
+            s.assistViaUntil = 0;
             retarget(ctx, s, null);
             s.stareTicks = 0;
         }
@@ -136,22 +310,82 @@ final class TacticalAI {
     // ------------------------------------------------------------------ front line
 
     /** Best foe reachable from this man's place in the ranks (stepping at most his leash). */
-    static SoldierEntity pickDirect(SoldierEntity s, Vec3 slotPos, List<SoldierEntity> threats, Context ctx, double ratio) {
+    static SoldierEntity pickDirect(SoldierEntity s, Vec3 slotPos, List<SoldierEntity> threats, Context ctx,
+                                       double ratio, boolean allowDirectDefense) {
         double stand = SoldierEntity.standOff(s.unit);
         // Only consider foes he can actually hit from where he may stand. Under KCC that is its attack distance, which
         // is shorter than the weapon reach, so a foe at 2.5 blocks must not count as "his target" for a man who cannot
         // step forward (he would just stand there). A holder who is being attacked gets a longer leash (see leash()).
         double near = stand + s.leash() + 0.3;
         double limit = s.hold && !com.warbanner.WarBanner.kingdomCombat() ? Math.max(s.unit.reach + 0.6, near) : near;
-        if (s.tickCount < s.recoverUntil && s.staminaFrac < 0.35f) limit = Math.min(limit, 2.6);   // just rallied: only fights what is on him
+        boolean recovering = s.tickCount < s.recoverUntil && s.staminaFrac < 0.35f;
+        if (recovering) limit = Math.min(limit, 2.6);   // just rallied: only fights what is on him
         SoldierEntity best = null;
         double bs = Double.MAX_VALUE;
+        List<SoldierEntity> friendlies = s.level().getEntitiesOfClass(SoldierEntity.class,
+                s.getBoundingBox().inflate(8.0), ally -> ally != s && ally.isAlive() && ally.team == s.team);
         for (SoldierEntity c : threats) {
-            if (!c.isAlive() || blocked(s, c)) continue;
+            boolean urgentAttacker = isRecentAttacker(s, c);
+            if (!c.isAlive() || (!urgentAttacker && (blocked(s, c) || behindIntactFormation(s, c)
+                    || friendlyBlocksLane(s, c, friendlies)))) continue;
+            // A reserve must enter through the assist system so he gets a real support position
+            // and is removed from the slot pool. Assigning him as a direct target kept him planted
+            // at his old rank slot, which looked like he was watching the fight instead of helping.
+            boolean defending = defendingAlly(s, c, ctx);
+            // During a march or regroup the assist system is intentionally disabled. Let nearby
+            // defenders engage these threats directly instead of filtering them out with no rescue assigned.
+            if (defending && !allowDirectDefense && !urgentAttacker) continue;
             double d = Math.sqrt(Math.min(c.distanceToSqr(slotPos), c.distanceToSqr(s)));
-            if (d > limit) continue;
-            double sc = score(s, c, d, ctx, ratio);
+            double localRadius = Math.max(Math.max(s.unit.reach + 2.5, Formation.SPACING * 4.0),
+                    allowDirectDefense ? 8.0 : 0.0);
+            boolean localThreat = s.distanceToSqr(c) <= sq(localRadius);
+            // Recovery restriction must take precedence over the local-threat extension,
+            // except that a soldier may always answer an enemy who just landed a hit on him.
+            double allowed = urgentAttacker ? Math.max(limit, Math.max(8.0, s.unit.reach + 5.0))
+                    : recovering ? limit : localThreat ? Math.max(limit, localRadius) : limit;
+            if (d > allowed) continue;
+            double sc = score(s, c, d, ctx, ratio, urgentAttacker);
+            // Prefer taking an available opponent over redirecting into an active duel.
+            // This is a soft preference, not a restriction: a soldier may still join that fight
+            // when the lane, pressure, or lack of alternatives makes it the right decision.
+            if (!defending && c.combatTarget instanceof SoldierEntity engaged
+                    && engaged != s && engaged.team == s.team && occupied(c))
+                sc += 3.5;
+            // During a formed engagement, prefer the enemy in this soldier's own frontage lane.
+            // This keeps the line distributed across its width instead of letting nearby men drift
+            // toward the same attractive target in the centre. Rescue/intercept targets still use
+            // the support system above and are not constrained by this lane preference.
+            Squad ownFormation = SquadManager.get(s.squadId);
+            if (ownFormation != null && ownFormation.engaged && ownFormation.centroid != null) {
+                double yaw = ownFormation.yaw * Mth.DEG_TO_RAD;
+                double lx = Math.cos(yaw), lz = Math.sin(yaw);
+                double soldierLane = (slotPos.x - ownFormation.centroid.x) * lx
+                        + (slotPos.z - ownFormation.centroid.z) * lz;
+                double enemyLane = (c.getX() - ownFormation.centroid.x) * lx
+                        + (c.getZ() - ownFormation.centroid.z) * lz;
+                double laneError = Math.abs(enemyLane - soldierLane);
+                // Keep men working across their own part of the frontage. Make the preference strong
+                // enough to beat a small distance advantage, but soften it for an existing target so
+                // soldiers do not churn targets while the lines move.
+                double lanePenalty = Math.min(7.0, laneError * 0.55);
+                if (c == s.combatTarget) lanePenalty *= 0.35;
+                sc += lanePenalty;
+            }
+            // Immediate self-defense outranks lane preference and an existing target, but only briefly.
+            if (urgentAttacker) sc -= 18.0;
             if (sc < bs) { bs = sc; best = c; }
+        }
+        // Target selection needs hysteresis: a moving front, a temporary crowding block, or
+        // a one-update lane change should not make a soldier drop a perfectly valid opponent.
+        // Keep his current foe slightly beyond the normal acquisition leash, but never chase
+        // indefinitely or retain a target that has become invalid / deliberately avoided.
+        if (best == null && s.combatTarget instanceof SoldierEntity current
+                && current.isAlive() && current.team != s.team && threats.contains(current)
+                && !blocked(s, current) && !behindIntactFormation(s, current)
+                && !friendlyBlocksLane(s, current, friendlies)) {
+            double currentDistance = Math.sqrt(Math.min(current.distanceToSqr(slotPos), current.distanceToSqr(s)));
+            double retainRange = Math.max(near + 3.0, Formation.SPACING * 5.0);
+            if (currentDistance <= retainRange) best = current;
         }
         return best;
     }
@@ -179,16 +413,30 @@ final class TacticalAI {
     }
 
     /** Picks the free side of the foe (angle 0 = in front of him, PI = behind) and returns the angle. */
-    private static double pickAngle(SoldierEntity s, SoldierEntity foe, Context ctx) {
+    private static double pickAngle(SoldierEntity s, SoldierEntity foe, Context ctx, boolean allowRear) {
         double r = ringRadius(s);
         double exposure = (occupied(foe) ? 2.5 : 1.5) + (foe.unit.shielded ? 1.0 : 0.0);
-        List<Vec3> claimed = ctx.claims.getOrDefault(foe.getUUID(), List.of());
-        double bestA = Math.PI, bestC = Double.MAX_VALUE;
-        for (int i = 0; i < 8; i++) {
-            double a = i * Math.PI / 4.0;
+        Map<UUID, Vec3> claimed = ctx.claims.getOrDefault(foe.getUUID(), Map.of());
+        Squad enemyFormation = SquadManager.get(foe.squadId);
+        boolean intactRank = enemyFormation != null && !enemyFormation.routed
+                && enemyFormation.members.size() >= 3;
+        // Keep helpers on the front and flanks of a formed enemy line. Rear approaches are
+        // reserved for isolated or routed enemies; otherwise multiple helpers converge behind
+        // the same rank and turn the engagement into a circle around a small knot of soldiers.
+        boolean useRear = allowRear && !intactRank;
+        double[] approachAngles = useRear
+                ? new double[]{0.0, Math.PI / 4.0, -Math.PI / 4.0, Math.PI / 2.0,
+                        -Math.PI / 2.0, 3.0 * Math.PI / 4.0, -3.0 * Math.PI / 4.0, Math.PI}
+                : intactRank
+                    // Direct attackers already occupy the front. Put the limited support pair on
+                    // opposite flanks instead of filling every angle around one defender.
+                    ? new double[]{Math.PI / 2.0, -Math.PI / 2.0}
+                    : new double[]{0.0, Math.PI / 4.0, -Math.PI / 4.0, Math.PI / 2.0, -Math.PI / 2.0};
+        double bestA = 0.0, bestC = Double.MAX_VALUE;
+        for (double a : approachAngles) {
             Vec3 p = ringAt(foe, a, r);
             double cost = exposure * Math.cos(a) + 0.2 * Math.sqrt(s.distanceToSqr(p));
-            for (Vec3 q : claimed) if (q.distanceToSqr(p) < 2.25) cost += 5.0;   // keep 1.5 blocks apart
+            for (Vec3 q : claimed.values()) if (q.distanceToSqr(p) < 2.25) cost += 5.0;   // keep 1.5 blocks apart
             if (cost < bestC) { bestC = cost; bestA = a; }
         }
         return bestA;
@@ -227,19 +475,46 @@ final class TacticalAI {
         List<SoldierEntity> free = new ArrayList<>();
         for (SoldierEntity s : mine) {
             if (s.assistTarget == null) continue;
-            boolean ok = s.assistTarget instanceof SoldierEntity foe && foe.isAlive() && foe.team != s.team
-                    && (!sq.hold || defendingAlly(s, foe)) && !sq.routed && s.staminaFrac >= ASSIST_DROP_STAMINA
+            boolean ok = s.assistTarget instanceof SoldierEntity foe && foe.isAlive()
+                    && foe.level() == s.level() && foe.team != s.team
+                    && (sq.attackTarget == 0 || foe.squadId == sq.attackTarget || defendingAlly(s, foe, ctx))
+                    && (!sq.hold || defendingAlly(s, foe, ctx)) && !sq.routed && s.staminaFrac >= ASSIST_DROP_STAMINA
                     && s.phase() != CombatState.STAGGERED
                     && s.distanceToSqr(foe) <= sq(pace.assistRadius * 2.0 + 6.0)
-                    && !blocked(s, foe);
-            if (!ok) { s.assistTarget = null; s.assistVia = null; continue; }
+                    && !blocked(s, foe) && !behindIntactFormation(s, foe);
+            if (!ok) {
+                s.assistTarget = null;
+                s.assistVia = null;
+                s.slotIndex = -1; // re-match him into the formed ranks when he returns
+                continue;
+            }
+            s.slotIndex = -1; // assisting men never own a formation slot
             SoldierEntity foe = (SoldierEntity) s.assistTarget;
+            SoldierEntity hitBy = s.recentAttacker;
+            if (hitBy != null && hitBy != foe && isRecentAttacker(s, hitBy)) {
+                foe = hitBy;
+                s.assistTarget = foe;
+                s.assistAngle = pickAngle(s, foe, ctx, true);
+                Vec3 pick = ringAt(foe, s.assistAngle, ringRadius(s));
+                s.assistBearing = Math.atan2(pick.z - foe.getZ(), pick.x - foe.getX());
+                s.assistVia = null;
+                s.assistViaUntil = s.tickCount + 200;
+            }
             if (s.assistVia != null && (s.tickCount > s.assistViaUntil || s.distanceToSqr(s.assistVia) < 6.25))
                 s.assistVia = null;                                  // reached the end of the line (or gave up)
+            if (s.assistVia == null) {
+                List<SoldierEntity> friendlies = s.level().getEntitiesOfClass(SoldierEntity.class,
+                        s.getBoundingBox().inflate(8.0), ally -> ally != s && ally.isAlive() && ally.team == s.team);
+                SoldierEntity blocker = laneBlocker(s, foe, friendlies);
+                if (blocker != null) {
+                    s.assistVia = allyBypassWaypoint(s, foe, blocker, friendlies, ground);
+                    if (s.assistVia != null) s.assistViaUntil = s.tickCount + 100;
+                }
+            }
             Vec3 p = s.assistVia != null ? s.assistVia : ground.apply(ringWorld(foe, s.assistBearing, ringRadius(s)));
             s.slot = p;
             s.slotYaw = (float) (Mth.atan2(-(foe.getX() - p.x), foe.getZ() - p.z) * Mth.RAD_TO_DEG);
-            retarget(ctx, s, foe);
+            retarget(ctx, s, foe, p);
             free.add(s);
         }
         return free;
@@ -249,17 +524,20 @@ final class TacticalAI {
      * Lets men with nothing to hit help someone who needs it. Closest-to-the-fight first, capped by how loose this
      * squad's ranks may be at the current pace and how rested it is.
      */
-    static void startAssists(Squad sq, List<SoldierEntity> idle, List<SoldierEntity> threats, Context ctx, Pace pace,
-                             float avgStamina, int alreadyFree, int squadSize, double ratio,
-                             UnaryOperator<Vec3> ground) {
+    static void startAssists(Squad sq, List<SoldierEntity> idle, Set<UUID> supportOnly,
+                             List<SoldierEntity> threats, Context ctx, Pace pace, float avgStamina,
+                             int alreadyFree, int squadSize, double ratio, UnaryOperator<Vec3> ground) {
         if (sq.routed || threats.isEmpty() || idle.isEmpty()) return;
         // Numerical edge (0 = even or worse, 1 = two-to-one or better): a bigger army frees a bigger share of its men and
         // lets them look farther, so the rear ranks join the fight instead of watching the front line.
         double edge = Mth.clamp((ratio - 1.0) / 1.0, 0.0, 1.0);
         double fraction = pace.freeFraction + (1.0 - pace.freeFraction) * 0.5 * edge;
         int maxFree = sq.hold ? Math.max(1, squadSize / 5)
-                : (int) Math.ceil(squadSize * fraction * Mth.clamp(avgStamina * 1.5f, 0.3f, 1.0f));
-        int budget = Math.min(Math.max(MAX_NEW_ASSISTS, squadSize / 6), maxFree - alreadyFree);
+                : Math.min((int) Math.ceil(squadSize * fraction * Mth.clamp(avgStamina * 1.5f, 0.3f, 1.0f)),
+                        Math.max(1, squadSize / 3)); // keep at least two-thirds of the squad in its main ranks
+        // A genuine rescue may use one extra support slot beyond the normal flank/reserve cap.
+        if (!sq.hold && !supportOnly.isEmpty()) maxFree = Math.min(squadSize, Math.max(maxFree, alreadyFree + 1));
+        int budget = Math.min(MAX_NEW_ASSISTS, maxFree - alreadyFree);
         if (budget <= 0) return;
 
         double radius = sq.hold ? 6.0 : pace.assistRadius * (1.0 + 0.6 * edge);
@@ -271,32 +549,47 @@ final class TacticalAI {
             nearest.put(s, bd);
         }
         List<SoldierEntity> order = new ArrayList<>(idle);
-        order.sort(Comparator.comparingDouble(nearest::get));
+        order.sort(Comparator.<SoldierEntity>comparingInt(s -> supportOnly.contains(s.getUUID()) ? 0 : 1)
+                .thenComparingDouble(nearest::get));
 
         for (SoldierEntity s : order) {
             if (budget <= 0) break;
             if (s.staminaFrac < ASSIST_MIN_STAMINA || s.morale < 30 || s.tickCount < s.recoverUntil || s.phase() == CombatState.STAGGERED) continue;
-            if (nearest.get(s) > radius * radius) break;            // sorted: the rest are farther still
+            double reachR = radius * (s.idleTicks > 80 ? 1.5 : 1.0);
+            if (nearest.get(s) > reachR * reachR) continue;        // too far for this man (restless men look farther)
             SoldierEntity best = null;
+            SoldierEntity bestBlocker = null;
             double bs = Double.MAX_VALUE;
+            boolean peelingForSupport = supportOnly.contains(s.getUUID());
+            List<SoldierEntity> friendlies = s.level().getEntitiesOfClass(SoldierEntity.class,
+                    s.getBoundingBox().inflate(8.0), ally -> ally != s && ally.isAlive() && ally.team == s.team);
             for (SoldierEntity c : threats) {
-                if (!c.isAlive() || blocked(s, c) || (sq.hold && !defendingAlly(s, c))) continue;
+                if (!c.isAlive() || blocked(s, c) || behindIntactFormation(s, c)
+                        || (peelingForSupport && !defendingAlly(s, c, ctx))
+                        || (sq.hold && !defendingAlly(s, c, ctx))) continue;
                 double d = Math.sqrt(s.distanceToSqr(c));
-                if (d > radius) continue;
-                double sc = score(s, c, d, ctx, ratio);
-                if (sc < bs) { bs = sc; best = c; }
+                if (d > reachR) continue;
+                SoldierEntity blocker = laneBlocker(s, c, friendlies);
+                boolean laneBypass = blocker != null;
+                double sc = score(s, c, d, ctx, ratio, false, laneBypass);
+                // A blocked target is worth approaching from another angle when the normal lane is occupied.
+                if (laneBypass) sc -= 1.0;
+                if (sc < bs) { bs = sc; best = c; bestBlocker = blocker; }
             }
             if (best == null) continue;
             s.assistTarget = best;
-            s.assistAngle = pickAngle(s, best, ctx);
+            s.slotIndex = -1; // release his old rank slot while he is out supporting
+            s.assistAngle = pickAngle(s, best, ctx, edge >= 0.25);
             Vec3 pick = ringAt(best, s.assistAngle, ringRadius(s));
             s.assistBearing = Math.atan2(pick.z - best.getZ(), pick.x - best.getX());     // freeze it in world space
-            retarget(ctx, s, best);
             Vec3 p = ground.apply(ringWorld(best, s.assistBearing, ringRadius(s)));
-            ctx.claims.computeIfAbsent(best.getUUID(), k -> new ArrayList<>()).add(p);
+            retarget(ctx, s, best, p);
             // when we outnumber them, a man who has to reach the far side of his foe walks round the end of the enemy
             // line instead of pushing through it
-            s.assistVia = !sq.hold && edge >= 0.25 ? flankWaypoint(s, best, s.assistAngle, threats, ground) : null;
+            s.assistVia = bestBlocker != null
+                    ? allyBypassWaypoint(s, best, bestBlocker, friendlies, ground) : null;
+            if (s.assistVia == null && !sq.hold && edge >= 0.25)
+                s.assistVia = flankWaypoint(s, best, s.assistAngle, threats, ground);
             s.assistViaUntil = s.tickCount + 200;
             Vec3 goal = s.assistVia != null ? s.assistVia : p;
             s.slot = goal;
