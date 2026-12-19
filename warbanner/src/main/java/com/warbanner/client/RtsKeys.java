@@ -12,8 +12,6 @@ import java.util.List;
 public class RtsKeys {
     public static final KeyMapping TOGGLE =
             new KeyMapping("key.warbanner.rts", GLFW.GLFW_KEY_R, "key.categories.warbanner");
-    public static final KeyMapping COMBAT_MODE =
-            new KeyMapping("key.warbanner.combat_mode", GLFW.GLFW_KEY_J, "key.categories.warbanner");
 
     public static final KeyMapping LINE = key("formation_line", GLFW.GLFW_KEY_F);
     public static final KeyMapping COLUMN = key("formation_column", GLFW.GLFW_KEY_G);
@@ -37,7 +35,7 @@ public class RtsKeys {
 
     public static final List<KeyMapping> ALL;
     static {
-        List<KeyMapping> l = new ArrayList<>(List.of(TOGGLE, COMBAT_MODE, LINE, COLUMN, WEDGE, NARROW, WIDEN, HALT, HOLD, WALK, RUN, CHARGE, MINIMAP,
+        List<KeyMapping> l = new ArrayList<>(List.of(TOGGLE, LINE, COLUMN, WEDGE, NARROW, WIDEN, HALT, HOLD, WALK, RUN, CHARGE, MINIMAP,
                 ROTATE_LEFT, ROTATE_RIGHT));
         l.addAll(SELECT);
         ALL = List.copyOf(l);
