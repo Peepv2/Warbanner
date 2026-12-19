@@ -16,7 +16,6 @@ final class FreshActionFirstPersonCompat {
     private static Class<?> envType;
     private static Field entityField;
     private static Field contextField;
-    private static Method varId;
     private static Method setNum;
     private static int firstPersonId = -1;
     private static boolean unavailable;
@@ -38,7 +37,6 @@ final class FreshActionFirstPersonCompat {
             envType = type;
             entityField = entity;
             contextField = context;
-            varId = id;
             setNum = setter;
             firstPersonId = key;
             return true;
