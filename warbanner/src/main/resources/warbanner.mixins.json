@@ -7,6 +7,9 @@
   "mixins": [
     "KccCombatModeMixin"
   ],
+  "client": [
+    "FreshActionCombatPoseMixin"
+  ],
   "injectors": {
     "defaultRequire": 0
   }
