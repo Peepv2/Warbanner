@@ -405,10 +405,7 @@ public class SquadManager {
                 advanceToGoal(level, sq, mine, eff);
             }
             if (sq.goal != null) sq.settled = false;
-            else {
-                sq.formationPath = null;
-                sq.formationPathTarget = null;
-            }
+            else clearFormationRoute(sq);
 
             // wheel to face men who are hitting the flank or rear
             if (!sq.hold && !sq.engaged && !sq.moveOrderActive && sq.goal == null) {
