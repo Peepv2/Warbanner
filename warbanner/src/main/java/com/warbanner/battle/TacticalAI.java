@@ -281,7 +281,8 @@ final class TacticalAI {
             boolean localThreat = s.distanceToSqr(c) <= sq(localRadius);
             // Recovery restriction must take precedence over the local-threat extension,
             // except that a soldier may always answer an enemy who just landed a hit on him.
-            double allowed = recovering && !urgentAttacker ? limit : localThreat ? Math.max(limit, localRadius) : limit;
+            double allowed = urgentAttacker ? Math.max(limit, Math.max(8.0, s.unit.reach + 5.0))
+                    : recovering ? limit : localThreat ? Math.max(limit, localRadius) : limit;
             if (d > allowed) continue;
             double sc = score(s, c, d, ctx, ratio, urgentAttacker);
             // Prefer taking an available opponent over redirecting into an active duel.
