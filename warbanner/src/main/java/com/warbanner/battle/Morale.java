@@ -76,9 +76,14 @@ final class Morale {
     // ------------------------------------------------------------------ periodic update (every 2 s)
 
     private static double nearestDist(SoldierEntity s, List<SoldierEntity> threats) {
+        // The squad threat snapshot is centred on its formation. A router may be far from
+        // that centre, so use his actual surroundings when deciding whether he is safe to rally.
+        AABB area = s.getBoundingBox().inflate(SAFE_DIST);
         double best = Double.MAX_VALUE;
-        for (SoldierEntity e : threats) best = Math.min(best, s.distanceToSqr(e));
-        return best == Double.MAX_VALUE ? Double.MAX_VALUE : Math.sqrt(best);
+        for (SoldierEntity e : s.level().getEntitiesOfClass(SoldierEntity.class, area,
+                enemy -> enemy != s && enemy.isAlive() && enemy.team != s.team && !enemy.routing))
+            best = Math.min(best, s.distanceToSqr(e));
+        return best == Double.MAX_VALUE ? SAFE_DIST + 1.0 : Math.sqrt(best);
     }
 
     private static boolean isolated(SoldierEntity s, List<SoldierEntity> all) {
