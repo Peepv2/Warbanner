@@ -631,8 +631,9 @@ public class SquadManager {
                 s.assistTarget = null;
                 s.assistVia = null;
             }
+            boolean peelForSupport = TacticalAI.shouldPeelForSupport(s, threats, ctx);
             TacticalAI.retarget(ctx, s, best);
-            if (best == null || TacticalAI.shouldPeelForSupport(s, threats, ctx)) idle.add(s);
+            if (best == null || peelForSupport) idle.add(s);
             s.reposition = sq.moveOrderActive || (sq.goal == null && !sq.engaged && !sq.regrouping);
             if (best == null && !threats.isEmpty() && sq.engaged) s.idleTicks += UPDATE_TICKS; else s.idleTicks = 0;
             if (best != null) fighting++; else idling++;
