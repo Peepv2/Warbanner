@@ -53,6 +53,9 @@ public class Squad {
     public BlockPos formationPathTarget;
     public int formationPathNode;
     public int formationPathRefreshAt;
+    public int travelWidth;             // temporary frontage while marching through a narrow passage; 0 = normal
+    public int travelWidthCandidate;
+    public int travelWidthCandidateTicks;
 
     public int effectiveWidth() { return width > 0 ? width : formation.defaultWidth(); }
 
