@@ -56,6 +56,7 @@ public class OrderHandler {
                 if (s.formation != next || s.width != 0) {
                     s.formation = next;
                     s.width = 0;
+                    clearMarchState(p, s);
                     invalidateSlotAssignments(p, s);
                 }
             }
@@ -69,6 +70,7 @@ public class OrderHandler {
                 int nextWidth = Mth.clamp(s.effectiveWidth() + delta, 1, Math.max(1, s.members.size()));
                 if (nextWidth != s.effectiveWidth()) {
                     s.width = nextWidth;
+                    clearMarchState(p, s);
                     invalidateSlotAssignments(p, s);
                 }
             }
