@@ -190,6 +190,20 @@ final class TacticalAI {
                     ? Math.max(limit, 6.5) : localThreat ? Math.max(limit, localRadius) : limit;
             if (d > allowed) continue;
             double sc = score(s, c, d, ctx, ratio);
+            // During a formed engagement, prefer the enemy in this soldier's own frontage lane.
+            // This keeps the line distributed across its width instead of letting nearby men drift
+            // toward the same attractive target in the centre. Rescue/intercept targets still use
+            // the support system above and are not constrained by this lane preference.
+            Squad ownFormation = SquadManager.get(s.squadId);
+            if (ownFormation != null && ownFormation.engaged && ownFormation.centroid != null) {
+                double yaw = ownFormation.yaw * Mth.DEG_TO_RAD;
+                double lx = Math.cos(yaw), lz = Math.sin(yaw);
+                double soldierLane = (slotPos.x - ownFormation.centroid.x) * lx
+                        + (slotPos.z - ownFormation.centroid.z) * lz;
+                double enemyLane = (c.getX() - ownFormation.centroid.x) * lx
+                        + (c.getZ() - ownFormation.centroid.z) * lz;
+                sc += Math.min(7.0, Math.abs(enemyLane - soldierLane) * 0.45);
+            }
             if (sc < bs) { bs = sc; best = c; }
         }
         return best;
