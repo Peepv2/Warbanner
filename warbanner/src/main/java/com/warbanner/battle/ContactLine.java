@@ -125,7 +125,9 @@ final class ContactLine {
         double limit = sideA ? plane + OVERLAP : -plane + OVERLAP;
         double flankMargin = Formation.SPACING;
         for (SoldierEntity s : soldiers) {
-            if (s.routing || s.assistTarget != null || s.assistVia != null) continue;
+            // Assistants may route around friendly blockers, but they still respect an intact
+            // enemy frontage. Real flank gaps remain open through the lateral checks below.
+            if (s.routing) continue;
             double projection = s.getX() * nx + s.getZ() * nz;
             // Only constrain the contact zone. A man who has genuinely worked around or
             // through a broken section must not be pulled backwards by an infinite plane.
