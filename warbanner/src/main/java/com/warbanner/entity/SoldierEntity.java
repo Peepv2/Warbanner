@@ -97,8 +97,8 @@ public class SoldierEntity extends PathfinderMob {
     public int fleeStill;
     public int moveDelay;                  // reaction time after a new order, in ticks (set by OrderHandler)
     private final float gait = 0.94f + (getUUID().hashCode() & 0xFF) / 255.0f * 0.12f;   // each man walks a touch differently
-    private final float formationTurnRate = 3.4f + ((getUUID().hashCode() >>> 8) & 0xFF) / 255.0f * 2.6f;
-    private final int lookPhase = getUUID().hashCode() & 0x3FF;                  // consecutive updates a router has barely moved
+    private final float formationTurnRate = 3.4f + ((getUUID().hashCode() >>> 8) & 0xFF) / 255.0f * 2.6f; // varied turn pace
+    private final int lookPhase = getUUID().hashCode() & 0x3FF;                  // offset for idle head glances
     public boolean reposition;             // out of a fight: walk straight to the slot without turning to face the way he walks
     public int idleTicks;                  // ticks spent in an engaged squad with nothing to hit
     public int slotIndex = -1;             // which formation slot he held last update (keeps ranks stable)
@@ -121,6 +121,7 @@ public class SoldierEntity extends PathfinderMob {
 
     private BlockPos trackedNavTarget;
     private Vec3 trackedNavExactTarget;
+    private int trackedNavSlotIndex = -1;
     private Vec3 navProgressPosition;
     private int navProgressTick;
     private int navProgressNode = -1;
@@ -131,10 +132,13 @@ public class SoldierEntity extends PathfinderMob {
         BlockPos target = BlockPos.containing(x, y, z);
         var nav = getNavigation();
         Vec3 exactTarget = new Vec3(x, y, z);
-        if (trackedNavTarget == null || !trackedNavTarget.equals(target)
-                || trackedNavExactTarget == null || trackedNavExactTarget.distanceToSqr(exactTarget) > 0.01) {
+        // A new slot can share the old BlockPos. Notice ownership changes and meaningful offsets, but tolerate
+        // small anchor drift while marching so a moving formation does not force a fresh path every update.
+        if (trackedNavTarget == null || !trackedNavTarget.equals(target) || trackedNavSlotIndex != slotIndex
+                || trackedNavExactTarget == null || trackedNavExactTarget.distanceToSqr(exactTarget) > 0.36) {
             trackedNavTarget = target;
             trackedNavExactTarget = exactTarget;
+            trackedNavSlotIndex = slotIndex;
             navProgressPosition = position();
             navProgressTick = tickCount;
             navProgressNode = -1;
