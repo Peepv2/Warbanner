@@ -8,12 +8,16 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import java.util.List;
 import java.util.Set;
 
-/** Keeps the optional KCC integration dormant when Kingdom Come Combat is not installed. */
+/** Loads each optional compatibility patch only when its target mod is present. */
 public final class KccMixinPlugin implements IMixinConfigPlugin {
     @Override public void onLoad(String mixinPackage) {}
     @Override public String getRefMapperConfig() { return null; }
     @Override public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return ModList.get().isLoaded("kingdom_come_combat");
+        if (mixinClassName.endsWith("KccCombatModeMixin"))
+            return ModList.get().isLoaded("kingdom_come_combat");
+        if (mixinClassName.endsWith("FreshActionCombatPoseMixin"))
+            return ModList.get().isLoaded("kingdom_come_combat") && ModList.get().isLoaded("freshaction");
+        return false;
     }
     @Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
     @Override public List<String> getMixins() { return null; }
