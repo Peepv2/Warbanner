@@ -12,6 +12,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.pathfinder.Path;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -588,6 +589,9 @@ public class SquadManager {
         boolean wantsYaw = !Float.isNaN(sq.goalYaw);
         if (goalDistance < 0.35) {                     // arrived: take the ordered facing, the men walk to their new places
             sq.anchor = groundAt(level, sq.goal);
+            setTravelWidth(sq, mine, 0);
+            sq.travelWidthCandidate = 0;
+            sq.travelWidthCandidateTicks = 0;
             sq.formationPath = null;
             sq.formationPathTarget = null;
             if (wantsYaw && Math.abs(Mth.wrapDegrees(sq.goalYaw - sq.yaw)) > 2f) {
@@ -611,11 +615,80 @@ public class SquadManager {
 
         Vec3 waypoint = formationWaypoint(level, sq, mine);
         if (waypoint == null) return;                           // no safe route yet; retry without driving into the obstacle
+        if (sq.formation != Formation.WEDGE) updateTravelWidth(level, sq, mine, waypoint);
         double dx = waypoint.x - sq.anchor.x, dz = waypoint.z - sq.anchor.z;
         double d = Math.sqrt(dx * dx + dz * dz);
         if (d < 0.35) return;
         double step = Math.min(d, pace.anchorStep * UPDATE_TICKS);
         sq.anchor = groundAt(level, sq.anchor.add(dx / d * step, 0, dz / d * step));
+    }
+
+    /**
+     * Narrows only the marching frontage when the next part of the route cannot fit the selected line.
+     * The player's configured formation width is never changed; a short hysteresis prevents width flicker.
+     */
+    private static void updateTravelWidth(ServerLevel level, Squad sq, List<SoldierEntity> mine, Vec3 waypoint) {
+        int baseWidth = Math.min(sq.effectiveWidth(), mine.size());
+        if (baseWidth <= 1) { setTravelWidth(sq, mine, 0); return; }
+        SoldierEntity reference = nearestTo(mine, sq.anchor);
+        if (reference == null) return;
+
+        Vec3 direction = waypoint.subtract(sq.anchor);
+        double distance = Math.sqrt(direction.horizontalDistanceSqr());
+        if (distance < 1.0e-4) return;
+        Vec3 lookAhead = sq.anchor.add(direction.x / distance * Math.min(1.4, distance), 0,
+                direction.z / distance * Math.min(1.4, distance));
+        int safeWidth = 1;
+        for (int width = baseWidth; width >= 1; width--) {
+            List<Vec3> row = sq.formation.slots(width, sq.anchor, sq.yaw, width);
+            boolean fits = true;
+            for (Vec3 slot : row) {
+                if (!hasSafeFooting(level, reference, slot)
+                        || !hasSafeFooting(level, reference, slot.add(lookAhead.subtract(sq.anchor)))) {
+                    fits = false;
+                    break;
+                }
+            }
+            if (fits) { safeWidth = width; break; }
+        }
+
+        int currentWidth = sq.travelWidth > 0 ? sq.travelWidth : baseWidth;
+        if (safeWidth < currentWidth) {
+            sq.travelWidthCandidate = safeWidth;
+            sq.travelWidthCandidateTicks = 0;
+            setTravelWidth(sq, mine, safeWidth == baseWidth ? 0 : safeWidth);
+        } else if (safeWidth > currentWidth) {
+            if (sq.travelWidthCandidate == safeWidth) sq.travelWidthCandidateTicks++;
+            else {
+                sq.travelWidthCandidate = safeWidth;
+                sq.travelWidthCandidateTicks = 1;
+            }
+            if (sq.travelWidthCandidateTicks >= 3) {
+                setTravelWidth(sq, mine, safeWidth == baseWidth ? 0 : safeWidth);
+                sq.travelWidthCandidateTicks = 0;
+            }
+        } else {
+            sq.travelWidthCandidate = safeWidth;
+            sq.travelWidthCandidateTicks = 0;
+        }
+    }
+
+    private static boolean hasSafeFooting(ServerLevel level, SoldierEntity reference, Vec3 requested) {
+        Vec3 point = groundAt(level, requested);
+        BlockPos feet = BlockPos.containing(point);
+        BlockPos below = feet.below();
+        if (!level.getFluidState(feet).isEmpty()
+                || !level.getBlockState(below).isFaceSturdy(level, below, net.minecraft.core.Direction.UP))
+            return false;
+        AABB box = reference.getBoundingBox().move(
+                point.x - reference.getX(), point.y - reference.getY(), point.z - reference.getZ());
+        return level.noCollision(reference, box);
+    }
+
+    private static void setTravelWidth(Squad sq, List<SoldierEntity> mine, int width) {
+        if (sq.travelWidth == width) return;
+        sq.travelWidth = width;
+        for (SoldierEntity soldier : mine) soldier.slotIndex = -1;
     }
 
     /** Finds and follows a vanilla ground-navigation path for the formation anchor. */
@@ -738,7 +811,13 @@ public class SquadManager {
 
         // Keep the squad's full formation geometry while helpers are away. Empty posts stay
         // empty instead of compressing the whole line every time a soldier leaves to assist.
-        List<Vec3> slots = sq.formation.slots(mine.size(), sq.anchor, sq.yaw, sq.width);
+        if (sq.goal == null && sq.travelWidth != 0) {
+            setTravelWidth(sq, mine, 0);
+            sq.travelWidthCandidate = 0;
+            sq.travelWidthCandidateTicks = 0;
+        }
+        int slotWidth = sq.goal != null && sq.travelWidth > 0 ? sq.travelWidth : sq.width;
+        List<Vec3> slots = sq.formation.slots(mine.size(), sq.anchor, sq.yaw, slotWidth);
         if (formed.stream().anyMatch(s -> s.slotIndex < 0 || s.slotIndex >= slots.size()))
             matchSlots(level, formed, slots);
         List<SoldierEntity> pool = new ArrayList<>(formed);
