@@ -9,6 +9,8 @@
   ],
   "client": [
     "FreshActionCombatPoseMixin",
+    "FreshActionFirstPersonContextMixin",
+    "FreshActionIdleWalkMixin",
     "KccCombatInputMixin",
     "KccCombatAnimationMixin"
   ],
