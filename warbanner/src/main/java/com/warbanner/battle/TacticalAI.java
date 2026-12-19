@@ -40,7 +40,9 @@ final class TacticalAI {
             for (SoldierEntity s : l) {
                 if (s.routing) continue; // routed men do not reserve attackers or formation pressure
                 LivingEntity t = s.combatTarget;
-                if (t == null || !t.isAlive()) continue;
+                // Entity references can outlive a teleport or dimension transfer. They must not
+                // reserve attackers or contribute pressure in a world where the target cannot fight.
+                if (t == null || !t.isAlive() || t.level() != s.level()) continue;
                 c.loads.merge(t.getUUID(), 1, Integer::sum);
                 c.claims.computeIfAbsent(t.getUUID(), k -> new ArrayList<>()).add(s.position());
                 // Pressure belongs to the soldier being attacked, not the enemy he is attacking.
