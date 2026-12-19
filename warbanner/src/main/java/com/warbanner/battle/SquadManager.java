@@ -606,9 +606,11 @@ public class SquadManager {
         List<SoldierEntity> formed = new ArrayList<>(mine);
         formed.removeAll(free);
 
-        // Keep slot ownership stable; a soldier is replaced only when he leaves the formed pool or dies.
-        List<Vec3> slots = sq.formation.slots(formed.size(), sq.anchor, sq.yaw, sq.width);
-        if (formed.stream().anyMatch(s -> s.slotIndex < 0)) matchSlots(level, formed, slots);
+        // Keep the squad's full formation geometry while helpers are away. Empty posts stay
+        // empty instead of compressing the whole line every time a soldier leaves to assist.
+        List<Vec3> slots = sq.formation.slots(mine.size(), sq.anchor, sq.yaw, sq.width);
+        if (formed.stream().anyMatch(s -> s.slotIndex < 0 || s.slotIndex >= slots.size()))
+            matchSlots(level, formed, slots);
         List<SoldierEntity> pool = new ArrayList<>(formed);
         List<SoldierEntity> idle = new ArrayList<>();
         Set<UUID> supportOnly = new HashSet<>();
@@ -686,26 +688,50 @@ public class SquadManager {
      * whole formation to reach a front place; this keeps each man's walk short and the paths from crossing.
      */
     private static void matchSlots(ServerLevel level, List<SoldierEntity> men, List<Vec3> slots) {
-        int n = Math.min(men.size(), slots.size());
-        if (n == 0) return;
-        double[] dist = new double[n * n];
-        Integer[] order = new Integer[n * n];
-        for (int i = 0; i < n; i++) {
-            for (int j = 0; j < n; j++) {
-                Vec3 p = slots.get(j);
-                double dx = p.x - men.get(i).getX(), dz = p.z - men.get(i).getZ();
-                dist[i * n + j] = dx * dx + dz * dz;
-                order[i * n + j] = i * n + j;
+        if (men.isEmpty() || slots.isEmpty()) return;
+        boolean[] slotTaken = new boolean[slots.size()];
+        List<SoldierEntity> unassigned = new ArrayList<>();
+
+        // Preserve every valid, unique assignment. Only soldiers whose post disappeared
+        // (death/assist return/formation-size change) are matched again.
+        for (SoldierEntity soldier : men) {
+            int index = soldier.slotIndex;
+            if (index >= 0 && index < slots.size() && !slotTaken[index]) {
+                slotTaken[index] = true;
+            } else {
+                soldier.slotIndex = -1;
+                unassigned.add(soldier);
             }
         }
-        Arrays.sort(order, Comparator.comparingDouble(k -> dist[k]));
-        boolean[] manDone = new boolean[n], slotDone = new boolean[n];
-        for (SoldierEntity s : men) s.slotIndex = -1;
-        for (int k : order) {
-            int i = k / n, j = k % n;
-            if (manDone[i] || slotDone[j]) continue;
-            manDone[i] = slotDone[j] = true;
-            men.get(i).slotIndex = j;
+
+        List<Integer> freeSlots = new ArrayList<>();
+        for (int i = 0; i < slots.size(); i++) if (!slotTaken[i]) freeSlots.add(i);
+        int n = Math.min(unassigned.size(), freeSlots.size());
+        if (n == 0) return;
+
+        double[] distances = new double[unassigned.size() * freeSlots.size()];
+        Integer[] pairs = new Integer[distances.length];
+        for (int i = 0; i < unassigned.size(); i++) {
+            for (int j = 0; j < freeSlots.size(); j++) {
+                Vec3 p = slots.get(freeSlots.get(j));
+                SoldierEntity soldier = unassigned.get(i);
+                double dx = p.x - soldier.getX(), dz = p.z - soldier.getZ();
+                int pair = i * freeSlots.size() + j;
+                distances[pair] = dx * dx + dz * dz;
+                pairs[pair] = pair;
+            }
+        }
+        Arrays.sort(pairs, Comparator.comparingDouble(pair -> distances[pair]));
+        boolean[] manDone = new boolean[unassigned.size()];
+        boolean[] freeDone = new boolean[freeSlots.size()];
+        int assigned = 0;
+        for (int pair : pairs) {
+            int man = pair / freeSlots.size(), slot = pair % freeSlots.size();
+            if (manDone[man] || freeDone[slot]) continue;
+            unassigned.get(man).slotIndex = freeSlots.get(slot);
+            manDone[man] = true;
+            freeDone[slot] = true;
+            if (++assigned >= n) break;
         }
     }
 
