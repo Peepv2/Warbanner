@@ -5,7 +5,6 @@ import com.kingdomcomecombat.client.lockon.LockOnState;
 import com.warbanner.battle.CombatModeState;
 import com.warbanner.net.CombatModePayload;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -34,24 +33,23 @@ public class RtsClient {
                 lastPlayer = null;
                 return;
             }
-            if (!mc.player.getUUID().equals(lastPlayer)) {
+            UUID playerId = mc.player.getUUID();
+            if (!playerId.equals(lastPlayer)) {
                 if (lastPlayer != null) CombatModeState.set(lastPlayer, false);
-                lastPlayer = mc.player.getUUID();
-                CombatModeState.set(lastPlayer, false);
+                lastPlayer = playerId;
+                CombatModeState.set(playerId, false);
             }
+
+            // KCC's own lock-on state is the source of truth: its Tab binding
+            // enters/leaves combat. Mirror transitions to the server for attack gating.
+            boolean combatActive = WarBanner.kingdomCombat() && LockOnState.locked;
+            if (CombatModeState.isActive(playerId) != combatActive) {
+                CombatModeState.set(playerId, combatActive);
+                PacketDistributor.sendToServer(new CombatModePayload(combatActive));
+            }
+
             if (mc.screen != null) return;
             while (RtsKeys.TOGGLE.consumeClick()) mc.setScreen(new RtsScreen());
-            while (RtsKeys.COMBAT_MODE.consumeClick()) {
-                if (!WarBanner.kingdomCombat()) {
-                    mc.player.displayClientMessage(Component.literal("Kingdom Come Combat is not loaded."), true);
-                    continue;
-                }
-                boolean enabled = !CombatModeState.isActive(mc.player.getUUID());
-                CombatModeState.set(mc.player.getUUID(), enabled);
-                if (!enabled) LockOnState.clear();
-                PacketDistributor.sendToServer(new CombatModePayload(enabled));
-                mc.player.displayClientMessage(Component.literal("WarBanner combat mode " + (enabled ? "enabled" : "disabled")), true);
-            }
         }
     }
 }
