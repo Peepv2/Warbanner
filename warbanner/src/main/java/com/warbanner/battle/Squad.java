@@ -44,7 +44,7 @@ public class Squad {
     public Pace effPace = Pace.WALK;    // what the squad can actually sustain right now (stamina)
     public boolean winded;              // squad is spent: walks until it has recovered
     public int staminaPct = 100;        // average soldier stamina 0-100, for the HUD
-    public Kit kit = Kit.VANILLA;      // equipment set (Epic Knights etc.)
+    public Kit kit = Kit.KCC_LEVY;    // lowest-tier KCC loadout; falls back to UnitType gear if KCC is absent
     public long shoveUntil;            // game time until which a Shove order is active
     public int shieldCount, shoveReady;// shield-bearers / how many can push right now (HUD)
     public Vec3 goal;                   // where the anchor is marching to (null = arrived)

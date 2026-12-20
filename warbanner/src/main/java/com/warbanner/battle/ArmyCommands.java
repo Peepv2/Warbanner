@@ -108,21 +108,29 @@ public final class ArmyCommands {
             player.sendSystemMessage(Component.literal("You have no recruited soldiers yet."));
             return 0;
         }
-        int alive = 0, dead = 0, shown = 0;
+        java.util.Set<java.util.UUID> activeIds = new java.util.HashSet<>();
+        for (Squad squad : SquadManager.all())
+            if (player.getUUID().equals(squad.owner)) activeIds.addAll(squad.members);
+
+        int serving = 0, fallen = 0, archived = 0, shown = 0;
         for (SoldierProfile p : profiles) {
-            if (p.alive) alive++; else dead++;
+            if (!p.alive) fallen++;
+            else if (activeIds.contains(p.id)) serving++;
+            else archived++;
         }
         for (SoldierProfile p : profiles) {
-            if (!p.alive || shown >= 25) continue;
+            if (!p.alive || !activeIds.contains(p.id) || shown >= 25) continue;
             int squadId = 0;
-            for (Squad s : SquadManager.all()) if (s.members.contains(p.id)) { squadId = s.id; break; }
+            for (Squad s : SquadManager.all())
+                if (player.getUUID().equals(s.owner) && s.members.contains(p.id)) { squadId = s.id; break; }
             player.sendSystemMessage(Component.literal(p.name + " — " + p.title() + ", " + p.xp + " xp, "
                     + p.kills + " kills" + (squadId > 0 ? ", squad #" + squadId : "")));
             shown++;
         }
-        if (alive > shown) player.sendSystemMessage(Component.literal("... and " + (alive - shown) + " more."));
-        player.sendSystemMessage(Component.literal("Roster: " + alive + " serving, " + dead + " fallen."));
-        return alive;
+        if (serving > shown) player.sendSystemMessage(Component.literal("... and " + (serving - shown) + " more."));
+        player.sendSystemMessage(Component.literal("Roster: " + serving + " serving, " + fallen
+                + " fallen, " + archived + " archived (deserted/removed)."));
+        return serving;
     }
 
     private static int list(CommandContext<CommandSourceStack> context) {
