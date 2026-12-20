@@ -19,7 +19,7 @@ public final class SoldierProfile {
     public final UUID id;
     public String name;
     public UnitType unit;
-    public UUID owner;           // recruiting player; null for test spawns (these never get a profile)
+    public UUID owner;           // recruiting player; null for independent AI/test soldiers
     public int xp;
     public int kills;
     public boolean alive = true;
