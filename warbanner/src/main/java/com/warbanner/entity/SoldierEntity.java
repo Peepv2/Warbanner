@@ -299,9 +299,9 @@ public class SoldierEntity extends PathfinderMob {
     }
 
     /**
-     * Reforming outside a fight: a man walks straight to his place at a walking pace and keeps the way he is facing
-     * until he is nearly there (the vanilla move control would swing his body round to face every step he takes, which
-     * made whole formations look like they were spinning). Falls back to pathfinding when the straight line is blocked.
+     * Reforming outside a fight: a man walks straight to his place at a walking pace, turning first if the destination
+     * is substantially behind him. Small corrections preserve his heading so whole formations do not spin. Falls back
+     * to pathfinding when the straight line is blocked.
      */
     private boolean tryWalkIn(double dx, double dy, double dz, double horizontal, LivingEntity t) {
         if (!reposition || assistVia != null || assistTarget != null || routing) return false;
