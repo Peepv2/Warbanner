@@ -33,7 +33,6 @@ public abstract class SquadManagerPersistenceMixin {
             nextId = ArmySavedData.restore(event.getServer(), SQUADS, SOLDIERS);
             warbanner$restored = true;
         }
-        ArmySavedData.applyLoadedSoldiers(event.getServer(), SQUADS.values());
     }
 
     @Inject(method = "onTick", at = @At("TAIL"), require = 1)
