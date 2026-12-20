@@ -175,3 +175,13 @@ Status: compiles in CI only if the branch builds; **not tested in-game**.
 
 Known gaps: profiles of soldiers that desert or are removed by `/battle clear` are not pruned; names are code constants
 (not data-driven yet); no UI beyond the command; the persistence bridge into SquadManager is still a mixin.
+
+## Build 4.22: reviewed infantry lanes and crowd separation
+
+- Direct attackers reserve a distinct world-space bearing around their current target; reservations are rebuilt from live soldiers each squad update.
+- Physical occupancy is checked independently of target assignment, so a friendly soldier cannot be ignored merely because he is assigned to the same enemy.
+- If all legal lane positions are occupied, a soldier holds his formation post instead of falling back to his original bearing and joining a pile-up.
+- Reservations are released when a soldier changes target, loses a target, becomes an assist/support soldier, or leaves the active fight. Dead or unloaded soldiers do not persist in the per-update reservation context.
+- Rear-rank polearms bypass the friendly-lane filter only when the target is within both 92% of weapon reach and the soldier profile's 2.2-block KCC attack-start distance. Actual strike-through behavior still requires in-game validation.
+- Ally-only separation is collision-checked and capped at 0.045 blocks per tick to avoid pushing soldiers through walls or other entities.
+- KCC player combat and its global configuration are unchanged. Not tested in-game.

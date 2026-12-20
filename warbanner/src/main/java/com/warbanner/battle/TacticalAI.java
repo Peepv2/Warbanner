@@ -32,19 +32,23 @@ final class TacticalAI {
         final Map<UUID, Integer> loads = new HashMap<>();        // foe -> friends (any squad) assigned to him
         final Map<UUID, Integer> pressure = new HashMap<>();     // man -> enemies currently on him
         final Map<UUID, Map<UUID, Vec3>> claims = new HashMap<>(); // foe -> soldier -> claimed approach position
+        final Map<UUID, Map<UUID, Double>> lanes = new HashMap<>(); // foe -> soldier -> reserved world bearing
     }
 
     static Context begin(Collection<List<SoldierEntity>> squads) {
         Context c = new Context();
         for (List<SoldierEntity> l : squads) {
             for (SoldierEntity s : l) {
-                if (s.routing) continue; // routed men do not reserve attackers or formation pressure
+                if (s.routing || !s.isAlive()) continue; // routed/dead men do not reserve attackers or formation pressure
                 LivingEntity t = s.combatTarget;
                 // Entity references can outlive a teleport or dimension transfer. They must not
                 // reserve attackers or contribute pressure in a world where the target cannot fight.
                 if (t == null || !t.isAlive() || t.level() != s.level()) continue;
                 c.loads.merge(t.getUUID(), 1, Integer::sum);
                 c.claims.computeIfAbsent(t.getUUID(), k -> new HashMap<>()).put(s.getUUID(), s.position());
+                if (s.assistTarget == null && !s.supportFire && t.getUUID().equals(s.laneFoe)
+                        && !s.laneWaiting && !Double.isNaN(s.laneAngle))
+                    c.lanes.computeIfAbsent(t.getUUID(), k -> new HashMap<>()).put(s.getUUID(), s.laneAngle);
                 // Pressure belongs to the soldier being attacked, not the enemy he is attacking.
                 if (t instanceof SoldierEntity victim && victim.team != s.team
                         && s.distanceToSqr(victim) <= sq(s.unit.reach + 2.5))
@@ -55,6 +59,91 @@ final class TacticalAI {
     }
 
     private static double sq(double v) { return v * v; }
+
+    // ------------------------------------------------------------------ direct attack lanes
+
+    /** Minimum desired separation between soldiers assigned to the same enemy, in blocks. */
+    private static final double ATTACK_LANE_SPACE = 1.25;
+
+    static boolean isPolearm(UnitType u) {
+        return u == UnitType.SPEARMAN || u == UnitType.PIKEMAN;
+    }
+
+    private static double wrapAngle(double angle) {
+        while (angle > Math.PI) angle -= Math.PI * 2.0;
+        while (angle < -Math.PI) angle += Math.PI * 2.0;
+        return angle;
+    }
+
+    static void releaseLane(Context ctx, SoldierEntity s) {
+        if (s.laneFoe != null) {
+            Map<UUID, Double> reservations = ctx.lanes.get(s.laneFoe);
+            if (reservations != null) {
+                reservations.remove(s.getUUID());
+                if (reservations.isEmpty()) ctx.lanes.remove(s.laneFoe);
+            }
+        }
+        s.laneFoe = null;
+        s.laneAngle = Double.NaN;
+        s.laneWaiting = false;
+    }
+
+    /** Assign a stable world-space position. A full ring holds its soldiers in their rank posts. */
+    static void ensureLane(SoldierEntity s, SoldierEntity foe, Context ctx) {
+        if (s.routing || s.assistTarget != null || s.supportFire) {
+            releaseLane(ctx, s);
+            return;
+        }
+        UUID foeId = foe.getUUID();
+        double radius = Math.max(1.0, SoldierEntity.standOff(s.unit));
+        double angularStep = 2.0 * Math.asin(Math.min(1.0, ATTACK_LANE_SPACE / (2.0 * radius)));
+        Map<UUID, Double> reservations = ctx.lanes.computeIfAbsent(foeId, k -> new HashMap<>());
+
+        if (foeId.equals(s.laneFoe) && !s.laneWaiting && !Double.isNaN(s.laneAngle)
+                && laneFree(s, foe, s.laneAngle, radius, angularStep, reservations)) {
+            reservations.put(s.getUUID(), s.laneAngle);
+            return;
+        }
+        if (s.laneFoe != null && !foeId.equals(s.laneFoe)) releaseLane(ctx, s);
+
+        double originX = s.slot != null ? s.slot.x : s.getX();
+        double originZ = s.slot != null ? s.slot.z : s.getZ();
+        double origin = Math.atan2(originZ - foe.getZ(), originX - foe.getX());
+        int positions = Math.max(1, (int) Math.floor((Math.PI * 2.0) / angularStep));
+        for (int i = 0; i < positions; i++) {
+            int offset = i == 0 ? 0 : ((i + 1) / 2) * (i % 2 == 1 ? 1 : -1);
+            double angle = wrapAngle(origin + offset * angularStep);
+            if (!laneFree(s, foe, angle, radius, angularStep, reservations)) continue;
+            s.laneFoe = foeId;
+            s.laneAngle = angle;
+            s.laneWaiting = false;
+            reservations.put(s.getUUID(), angle);
+            return;
+        }
+
+        // No legal position: do not send another soldier to the same point.
+        s.laneFoe = foeId;
+        s.laneAngle = Double.NaN;
+        s.laneWaiting = true;
+    }
+
+    private static boolean laneFree(SoldierEntity s, SoldierEntity foe, double angle, double radius,
+                                    double angularStep, Map<UUID, Double> reservations) {
+        for (Map.Entry<UUID, Double> entry : reservations.entrySet()) {
+            if (entry.getKey().equals(s.getUUID())) continue;
+            if (Math.abs(wrapAngle(angle - entry.getValue())) < angularStep * 0.92) return false;
+        }
+        double px = foe.getX() + Math.cos(angle) * radius;
+        double pz = foe.getZ() + Math.sin(angle) * radius;
+        net.minecraft.world.phys.AABB area = new net.minecraft.world.phys.AABB(
+                px - 0.62, foe.getY() - 1.0, pz - 0.62, px + 0.62, foe.getY() + 2.2, pz + 0.62);
+        // Physical occupancy always wins, including allies assigned to this same enemy.
+        return s.level().getEntitiesOfClass(SoldierEntity.class, area,
+                ally -> ally != s && ally.isAlive() && ally.team == s.team
+                        && Math.abs(ally.getY() - foe.getY()) <= 1.25
+                        && ally.distanceToSqr(px, ally.getY(), pz) < 0.62 * 0.62).isEmpty();
+    }
+
 
     // ------------------------------------------------------------------ queries
 
@@ -277,6 +366,7 @@ final class TacticalAI {
             }
             return;
         }
+        releaseLane(ctx, s);
         if (s.combatTarget != null) {
             UUID oldId = s.combatTarget.getUUID();
             Map<UUID, Vec3> oldClaims = ctx.claims.get(oldId);
@@ -321,13 +411,18 @@ final class TacticalAI {
         boolean recovering = s.tickCount < s.recoverUntil && s.staminaFrac < 0.35f;
         if (recovering) limit = Math.min(limit, 2.6);   // just rallied: only fights what is on him
         SoldierEntity best = null;
+        boolean bestOverShoulder = false;
         double bs = Double.MAX_VALUE;
         List<SoldierEntity> friendlies = s.level().getEntitiesOfClass(SoldierEntity.class,
                 s.getBoundingBox().inflate(8.0), ally -> ally != s && ally.isAlive() && ally.team == s.team);
         for (SoldierEntity c : threats) {
             boolean urgentAttacker = isRecentAttacker(s, c);
+            boolean laneBlocked = friendlyBlocksLane(s, c, friendlies);
+            // The soldier KCC profile starts attacks at 2.2 blocks; weapon reach alone is insufficient.
+            boolean overShoulder = laneBlocked && isPolearm(s.unit)
+                    && Math.sqrt(s.distanceToSqr(c)) <= Math.min(s.unit.reach * 0.92, 2.2);
             if (!c.isAlive() || (!urgentAttacker && (blocked(s, c) || behindIntactFormation(s, c)
-                    || friendlyBlocksLane(s, c, friendlies)))) continue;
+                    || (laneBlocked && !overShoulder)))) continue;
             // A reserve must enter through the assist system so he gets a real support position
             // and is removed from the slot pool. Assigning him as a direct target kept him planted
             // at his old rank slot, which looked like he was watching the fight instead of helping.
@@ -373,8 +468,9 @@ final class TacticalAI {
             }
             // Immediate self-defense outranks lane preference and an existing target, but only briefly.
             if (urgentAttacker) sc -= 18.0;
-            if (sc < bs) { bs = sc; best = c; }
+            if (sc < bs) { bs = sc; best = c; bestOverShoulder = overShoulder; }
         }
+        s.supportFire = best != null && bestOverShoulder;
         // Target selection needs hysteresis: a moving front, a temporary crowding block, or
         // a one-update lane change should not make a soldier drop a perfectly valid opponent.
         // Keep his current foe slightly beyond the normal acquisition leash, but never chase
