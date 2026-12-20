@@ -59,7 +59,7 @@ public abstract class KccSoldierArmorBreakMixin {
 
         for (EquipmentSlot slot : EquipmentSlot.values()) {
             if (target.getItemBySlot(slot) == stack) {
-                target.sendEquipmentBreakStatus(stack.getItem(), slot);
+                target.onEquippedItemBroken(stack.getItem(), slot);
                 target.setItemSlot(slot, ItemStack.EMPTY);
                 return;
             }
