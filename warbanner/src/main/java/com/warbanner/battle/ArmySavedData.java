@@ -47,6 +47,8 @@ public final class ArmySavedData extends SavedData {
             Formation formation = Formation.parse(squad.getString("Formation"));
             UnitType unit = UnitType.parse(squad.getString("Unit"));
             Kit kit = Kit.parse(squad.getString("Kit"));
+            // Existing squads used VANILLA before the KCC Levy baseline was introduced.
+            if (kit == Kit.VANILLA && Kit.KCC_LEVY.available()) kit = Kit.KCC_LEVY;
             List<UUID> members = new ArrayList<>();
             ListTag memberTags = squad.getList("Members", Tag.TAG_COMPOUND);
             for (int j = 0; j < memberTags.size(); j++) {
@@ -129,8 +131,14 @@ public final class ArmySavedData extends SavedData {
             if (level == null) continue;
             for (UUID id : squad.members) {
                 if (level.getEntity(id) instanceof SoldierEntity soldier) {
-                    soldier.team = squad.team;
-                    soldier.unit = squad.unit;
+                    float health = soldier.getHealth();
+                    float stamina = soldier.stamina;
+                    int morale = soldier.morale;
+                    soldier.applyUnit(squad.unit, squad.team);
+                    squad.kit.apply(soldier, squad.unit);
+                    soldier.setHealth(Math.min(health, soldier.getMaxHealth()));
+                    soldier.stamina = stamina;
+                    soldier.morale = morale;
                     soldier.squadId = squad.id;
                     soldier.hold = squad.hold;
                     soldier.pace = squad.pace;
