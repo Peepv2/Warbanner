@@ -31,8 +31,6 @@ public abstract class KccSoldierExhaustionMixin {
     private static final ThreadLocal<Double> STAMINA_AT_BLOCK_START = new ThreadLocal<>();
     private static volatile Object NONE_BLOCK_RESULT;
 
-    private KccSoldierExhaustionMixin() {}
-
     @Inject(method = BLOCK_METHOD, at = @At("HEAD"), remap = false, require = 0)
     private static void warbanner$captureSoldierStamina(
             ServerLevel world,
