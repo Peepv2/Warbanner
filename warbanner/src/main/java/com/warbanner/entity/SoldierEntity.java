@@ -397,22 +397,29 @@ public class SoldierEntity extends PathfinderMob {
         return WarBanner.kingdomCombat() ? Math.max(u.combatSpacing, u.reach * 0.82) : Math.max(1.3, u.reach * 0.85);
     }
 
+    /** Centre-to-centre distance at which KCC may start a swing. Polearms use their full reach; everyone else never
+     * gets a gate shorter than his own stand-off (plus a small margin) so he can always swing from where he stands.
+     */
+    public static double attackGate(UnitType u, double kccBase) {
+        if (u == UnitType.SPEARMAN || u == UnitType.PIKEMAN) return u.reach;
+        return Math.max(kccBase, standOff(u) + 0.4);
+    }
+
     /** Polearm users make a short, deliberate step back when a foe is closing inside their working reach. */
     private Vec3 polearmRetreatGoal(LivingEntity target) {
         if ((unit != UnitType.SPEARMAN && unit != UnitType.PIKEMAN) || routing
                 || reposition || phase() == CombatState.RECOVERY) return null;
         double dx = target.getX() - getX(), dz = target.getZ() - getZ();
         double distance = Math.sqrt(dx * dx + dz * dz);
-        double preferred = standOff(unit);
-        if (distance < 0.1 || distance > preferred + 0.45) return null;
+        // Only back off when a foe is genuinely inside working reach; between that and full reach he stands and thrusts.
+        double minReach = unit == UnitType.PIKEMAN ? 2.4 : 1.9;
+        if (distance < 0.1 || distance > minReach) return null;
+        if (WarBanner.kingdomCombat() && com.warbanner.battle.KccAttackDebug.isAttacking(this)) return null;
         double ux = dx / distance, uz = dz / distance;
         double yaw = yBodyRot * Mth.DEG_TO_RAD;
         double front = ux * -Math.sin(yaw) + uz * Math.cos(yaw);
         if (front < -0.15) return null; // if the enemy has passed the point, turn and fight rather than backing away
-        Vec3 relativeVelocity = target.getDeltaMovement().subtract(getDeltaMovement());
-        double closingSpeed = -(relativeVelocity.x * ux + relativeVelocity.z * uz);
-        if (closingSpeed < 0.015 && distance > preferred - 0.4) return null;
-        double retreat = Mth.clamp(preferred - distance + 0.25, 0.2, 0.9);
+        double retreat = Mth.clamp(minReach - distance + 0.35, 0.2, 0.9);
         Vec3 candidate = position().add(-ux * retreat, 0.0, -uz * retreat);
         double sx = candidate.x - slot.x, sz = candidate.z - slot.z;
         double slotDrift = Math.sqrt(sx * sx + sz * sz);
