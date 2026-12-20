@@ -82,7 +82,7 @@ public final class ArmyCommands {
             case PIKEMAN -> "Pikemen";
         };
         player.sendSystemMessage(Component.literal("Recruited " + recruited + " " + unitName
-                + " into Squad #" + squad.id + ". Right-click one with the Command Baton to select the squad."));
+                + " into Squad #" + squad.id + ". Press R to open the RTS command view."));
         return recruited;
     }
 
