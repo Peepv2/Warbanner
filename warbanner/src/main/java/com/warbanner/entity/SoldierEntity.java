@@ -399,8 +399,8 @@ public class SoldierEntity extends PathfinderMob {
 
     /** Polearm users make a short, deliberate step back when a foe is closing inside their working reach. */
     private Vec3 polearmRetreatGoal(LivingEntity target) {
-        if ((unit != UnitType.SPEARMAN && unit != UnitType.PIKEMAN) || hold || routing
-                || reposition || assistVia != null || phase() == CombatState.RECOVERY) return null;
+        if ((unit != UnitType.SPEARMAN && unit != UnitType.PIKEMAN) || routing
+                || reposition || phase() == CombatState.RECOVERY) return null;
         double dx = target.getX() - getX(), dz = target.getZ() - getZ();
         double distance = Math.sqrt(dx * dx + dz * dz);
         double preferred = standOff(unit);
