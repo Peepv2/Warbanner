@@ -252,7 +252,8 @@ public class SoldierEntity extends PathfinderMob {
         getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(u.speed);
         setHealth(u.health);
         // Rank/unit equipment is not used to communicate faction identity.
-
+        setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.LEATHER_HELMET));
+        setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.LEATHER_BOOTS));
         setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(u.mainHand));
         if (u.offHand != null) setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(u.offHand));
         if (u.chest != null) setItemSlot(EquipmentSlot.CHEST, new ItemStack(u.chest));
