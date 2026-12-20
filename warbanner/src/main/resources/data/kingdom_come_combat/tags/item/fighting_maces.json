@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "medievalarms:mace"
+    "medievalarms:mace",
+    "medievalarms:warhammer"
   ]
 }
