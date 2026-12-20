@@ -29,24 +29,25 @@ public final class ArmyCommands {
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
-        dispatcher.register(Commands.literal("army")
-                .requires(source -> source.getEntity() instanceof ServerPlayer)
-                .then(Commands.literal("recruit")
-                        .then(Commands.argument("count", IntegerArgumentType.integer(1, MAX_RECRUITS_PER_ORDER))
-                                .executes(context -> recruit(context, Formation.LINE, UnitType.SWORDSMAN))
-                                .then(Commands.argument("formation", StringArgumentType.word())
+        var recruit = Commands.literal("recruit")
+                .then(Commands.argument("count", IntegerArgumentType.integer(1, MAX_RECRUITS_PER_ORDER))
+                        .executes(context -> recruit(context, Formation.LINE, UnitType.SWORDSMAN))
+                        .then(Commands.argument("formation", StringArgumentType.word())
+                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                        Arrays.stream(Formation.values()).map(f -> f.name().toLowerCase()), builder))
+                                .executes(context -> recruit(context,
+                                        Formation.parse(StringArgumentType.getString(context, "formation")),
+                                        UnitType.SWORDSMAN))
+                                .then(Commands.argument("unit", StringArgumentType.word())
                                         .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                                Arrays.stream(Formation.values()).map(f -> f.name().toLowerCase()), builder))
+                                                Arrays.stream(UnitType.values()).map(u -> u.name().toLowerCase()), builder))
                                         .executes(context -> recruit(context,
                                                 Formation.parse(StringArgumentType.getString(context, "formation")),
-                                                UnitType.SWORDSMAN))
-                                        .then(Commands.argument("unit", StringArgumentType.word())
-                                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                                        Arrays.stream(UnitType.values()).map(u -> u.name().toLowerCase()), builder))
-                                                .executes(context -> recruit(context,
-                                                        Formation.parse(StringArgumentType.getString(context, "formation")),
-                                                        UnitType.parse(StringArgumentType.getString(context, "unit"))))))))
-                .then(Commands.literal("list").executes(ArmyCommands::list));
+                                                UnitType.parse(StringArgumentType.getString(context, "unit"))))));
+        dispatcher.register(Commands.literal("army")
+                .requires(source -> source.getEntity() instanceof ServerPlayer)
+                .then(recruit)
+                .then(Commands.literal("list").executes(ArmyCommands::list)));
     }
 
     private static int recruit(CommandContext<CommandSourceStack> context, Formation formation, UnitType unit) {
@@ -73,9 +74,14 @@ public final class ArmyCommands {
                 formation, player.getUUID(), unit);
         ArmySavedData.capture(player.getServer(), SquadManager.all());
         int recruited = squad.members.size();
-        player.sendSystemMessage(Component.literal("Recruited " + recruited + " " + unit.label
-                + (recruited == 1 ? "" : "s") + " into Squad #" + squad.id
-                + ". Right-click one with the Command Baton to select the squad."));
+        String unitName = recruited == 1 ? unit.label : switch (unit) {
+            case SWORDSMAN -> "Swordsmen";
+            case SHIELDMAN -> "Shieldmen";
+            case SPEARMAN -> "Spearmen";
+            case PIKEMAN -> "Pikemen";
+        };
+        player.sendSystemMessage(Component.literal("Recruited " + recruited + " " + unitName
+                + " into Squad #" + squad.id + ". Right-click one with the Command Baton to select the squad."));
         return recruited;
     }
 
