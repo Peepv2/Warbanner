@@ -66,7 +66,7 @@ public abstract class KccSoldierExhaustionMixin {
         Double staminaAtStart = STAMINA_AT_BLOCK_START.get();
         STAMINA_AT_BLOCK_START.remove();
         Object result = cir.getReturnValue();
-        if (staminaAtStart == null || result == null || !isPerfectBlock(result)) return;
+        if (staminaAtStart == null || result == null || isPerfectBlock(result)) return;
 
         double staminaAfter = ServerStaminaState.getCurrent(target);
         if (staminaAtStart - staminaAfter < 0.0001D) {
