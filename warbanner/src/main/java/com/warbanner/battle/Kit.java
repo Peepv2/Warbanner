@@ -154,6 +154,12 @@ public enum Kit {
     }
 
     private static void set(SoldierEntity s, EquipmentSlot slot, Item it) {
-        if (it != null) s.setItemSlot(slot, new ItemStack(it));
+        if (it == null) return;
+        ItemStack desired = new ItemStack(it);
+        ItemStack current = s.getItemBySlot(slot);
+        if (current.getCount() != desired.getCount()
+                || !ItemStack.isSameItemSameComponents(current, desired)) {
+            s.setItemSlot(slot, desired);
+        }
     }
 }
