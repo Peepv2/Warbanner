@@ -9,7 +9,6 @@
     "KccSoldierExhaustionMixin",
     "KccSoldierArmorBreakMixin",
     "KccSoldierAggressiveRetreatMixin",
-    "KccSoldierPolearmAiMixin",
     "KccSoldierRoleProfileMixin",
     "KccSoldierAttackCoordinatorMixin",
     "KccSoldierAttackFlowMixin",
