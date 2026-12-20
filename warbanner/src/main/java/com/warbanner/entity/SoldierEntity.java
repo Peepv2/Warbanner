@@ -242,9 +242,17 @@ public class SoldierEntity extends PathfinderMob {
         return Mth.clamp((ageInTicks - clientPhaseStart) / entityData.get(PHASE_LENGTH), 0f, 1f);
     }
 
+    /** Changes equipment only when the desired stack differs, avoiding needless equip sounds and sync packets. */
+    private void setEquipmentIfChanged(EquipmentSlot slot, ItemStack desired) {
+        ItemStack current = getItemBySlot(slot);
+        if (current.getCount() != desired.getCount()
+                || !ItemStack.isSameItemSameComponents(current, desired)) {
+            setItemSlot(slot, desired);
+        }
+    }
+
     /** Sets stats and equipment. Armor/weapon attributes then come from the items themselves. */
     public void applyUnit(UnitType u, int team) {
-        for (EquipmentSlot slot : EquipmentSlot.values()) setItemSlot(slot, ItemStack.EMPTY);
         this.unit = u; this.team = team;
         this.stamina = CombatService.MAX_STAMINA;
         this.morale = 50;
@@ -252,12 +260,15 @@ public class SoldierEntity extends PathfinderMob {
         getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(u.speed);
         setHealth(u.health);
         // Rank/unit equipment is not used to communicate faction identity.
-        setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.LEATHER_HELMET));
-        setItemSlot(EquipmentSlot.FEET, new ItemStack(Items.LEATHER_BOOTS));
-        setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(u.mainHand));
-        if (u.offHand != null) setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(u.offHand));
-        if (u.chest != null) setItemSlot(EquipmentSlot.CHEST, new ItemStack(u.chest));
-        if (u.legs != null) setItemSlot(EquipmentSlot.LEGS, new ItemStack(u.legs));
+        setEquipmentIfChanged(EquipmentSlot.HEAD, new ItemStack(Items.LEATHER_HELMET));
+        setEquipmentIfChanged(EquipmentSlot.FEET, new ItemStack(Items.LEATHER_BOOTS));
+        setEquipmentIfChanged(EquipmentSlot.MAINHAND, new ItemStack(u.mainHand));
+        setEquipmentIfChanged(EquipmentSlot.OFFHAND,
+                u.offHand != null ? new ItemStack(u.offHand) : ItemStack.EMPTY);
+        setEquipmentIfChanged(EquipmentSlot.CHEST,
+                u.chest != null ? new ItemStack(u.chest) : ItemStack.EMPTY);
+        setEquipmentIfChanged(EquipmentSlot.LEGS,
+                u.legs != null ? new ItemStack(u.legs) : ItemStack.EMPTY);
         for (EquipmentSlot s : EquipmentSlot.values()) setDropChance(s, 0f);
     }
 
