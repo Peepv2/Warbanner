@@ -40,14 +40,15 @@ final class TacticalAI {
         Context c = new Context();
         for (List<SoldierEntity> l : squads) {
             for (SoldierEntity s : l) {
-                if (s.routing) continue; // routed men do not reserve attackers or formation pressure
+                if (s.routing || !s.isAlive()) continue; // routed/dead men do not reserve attackers or formation pressure
                 LivingEntity t = s.combatTarget;
                 // Entity references can outlive a teleport or dimension transfer. They must not
                 // reserve attackers or contribute pressure in a world where the target cannot fight.
                 if (t == null || !t.isAlive() || t.level() != s.level()) continue;
                 c.loads.merge(t.getUUID(), 1, Integer::sum);
                 c.claims.computeIfAbsent(t.getUUID(), k -> new HashMap<>()).put(s.getUUID(), s.position());
-                if (t.getUUID().equals(s.laneFoe) && !s.laneWaiting && !Double.isNaN(s.laneAngle))
+                if (s.assistTarget == null && !s.supportFire && t.getUUID().equals(s.laneFoe)
+                        && !s.laneWaiting && !Double.isNaN(s.laneAngle))
                     c.lanes.computeIfAbsent(t.getUUID(), k -> new HashMap<>()).put(s.getUUID(), s.laneAngle);
                 // Pressure belongs to the soldier being attacked, not the enemy he is attacking.
                 if (t instanceof SoldierEntity victim && victim.team != s.team
