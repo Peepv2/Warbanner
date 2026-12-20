@@ -2,6 +2,10 @@
   "replace": false,
   "values": [
     "medievalarms:spear",
-    "medievalarms:halberd"
+    "medievalarms:halberd",
+    "magistuarmory:iron_guisarme",
+    "magistuarmory:iron_ranseur",
+    "magistuarmory:iron_ahlspiess",
+    "magistuarmory:iron_pike"
   ]
 }
