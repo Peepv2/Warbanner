@@ -6,7 +6,8 @@
   "plugin": "com.warbanner.mixin.KccMixinPlugin",
   "mixins": [
     "KccCombatModeMixin",
-    "KccSoldierExhaustionMixin"
+    "KccSoldierExhaustionMixin",
+    "KccSoldierArmorBreakMixin"
   ],
   "client": [
     "KccClientVanillaAttackMixin",
