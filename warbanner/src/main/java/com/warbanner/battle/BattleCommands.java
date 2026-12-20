@@ -48,6 +48,7 @@ public class BattleCommands {
                                 .executes(c -> spawn(c, Formation.parse(StringArgumentType.getString(c, "formation")),
                                     UnitType.parse(StringArgumentType.getString(c, "unit")))))))))
             .then(Commands.literal("list").executes(BattleCommands::list))
+            .then(Commands.literal("attackdebug").executes(BattleCommands::attackDebug))
             .then(Commands.literal("clear").executes(c -> {
                 SquadManager.clearAll(c.getSource().getServer());
                 c.getSource().sendSuccess(() -> Component.literal("All squads removed"), true);
@@ -169,5 +170,24 @@ public class BattleCommands {
                     + s.members.size() + " men " + s.formation.name().toLowerCase()), false);
         }
         return SquadManager.all().size();
+    }
+
+    /** Why are the nearest soldiers not swinging? Lists KCC's first blocking gate for up to 8 men within 24 blocks. */
+    private static int attackDebug(com.mojang.brigadier.context.CommandContext<CommandSourceStack> c) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        var player = c.getSource().getPlayerOrException();
+        if (!WarBanner.kingdomCombat()) {
+            c.getSource().sendFailure(Component.literal("Kingdom Come Combat is not loaded"));
+            return 0;
+        }
+        var men = player.level().getEntitiesOfClass(com.warbanner.entity.SoldierEntity.class,
+                player.getBoundingBox().inflate(24.0), s -> s.isAlive());
+        men.sort(java.util.Comparator.comparingDouble(s -> s.distanceToSqr(player)));
+        int shown = 0;
+        for (var s : men) {
+            if (shown++ >= 8) break;
+            for (String line : KccAttackDebug.explain(s)) c.getSource().sendSuccess(() -> Component.literal(line), false);
+        }
+        if (men.isEmpty()) c.getSource().sendSuccess(() -> Component.literal("No soldiers within 24 blocks"), false);
+        return men.size();
     }
 }
