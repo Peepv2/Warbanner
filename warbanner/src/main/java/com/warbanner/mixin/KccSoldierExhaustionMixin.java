@@ -1,6 +1,8 @@
 package com.warbanner.mixin;
 
+import com.kingdomcomecombat.combat.ActiveServerAttack;
 import com.kingdomcomecombat.combat.CombatDirection;
+import com.kingdomcomecombat.equipment.EquipmentCombatAttributesRegistry;
 import com.kingdomcomecombat.stamina.ServerStaminaState;
 import com.warbanner.entity.SoldierEntity;
 import net.minecraft.server.level.ServerLevel;
@@ -8,6 +10,7 @@ import net.minecraft.world.entity.LivingEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -32,6 +35,12 @@ public abstract class KccSoldierExhaustionMixin {
     private static final ThreadLocal<Double> STAMINA_AT_BLOCK_START = new ThreadLocal<>();
     private static volatile Object NONE_BLOCK_RESULT;
     private static volatile Method PERFECT_ACCESSOR;
+
+    @Shadow(remap = false)
+    private static double attackImpact(LivingEntity attacker, ActiveServerAttack attack) { }
+
+    @Shadow(remap = false)
+    private static double blockImpactMitigation(LivingEntity blocker) { }
 
     @Inject(method = BLOCK_METHOD, at = @At("HEAD"), remap = false, require = 1)
     private static void warbanner$captureSoldierStamina(
@@ -70,6 +79,28 @@ public abstract class KccSoldierExhaustionMixin {
 
         double staminaAfter = ServerStaminaState.getCurrent(target);
         if (staminaAtStart - staminaAfter < 0.0001D) {
+            Object none = noneBlockResult();
+            if (none != null) cir.setReturnValue(none);
+        }
+    }
+
+
+    @Inject(method = "tryBlock", at = @At("RETURN"), cancellable = true, remap = false, require = 1)
+    private static void warbanner$denyUnaffordableActiveBlock(
+            ServerLevel world,
+            LivingEntity attacker,
+            LivingEntity target,
+            ActiveServerAttack attack,
+            CallbackInfoReturnable<Object> cir
+    ) {
+        if (!(target instanceof SoldierEntity)) return;
+        Object result = cir.getReturnValue();
+        if (result == null || isPerfectBlock(result)) return;
+
+        double blockCost = attackImpact(attacker, attack)
+                * (1.0 - blockImpactMitigation(target))
+                * EquipmentCombatAttributesRegistry.armorStaminaCostMultiplier(target);
+        if (!ServerStaminaState.hasAtLeast(target, blockCost)) {
             Object none = noneBlockResult();
             if (none != null) cir.setReturnValue(none);
         }
