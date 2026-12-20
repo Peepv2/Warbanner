@@ -10,6 +10,8 @@
     "KccSoldierArmorBreakMixin",
     "KccSoldierAggressiveRetreatMixin",
     "KccSoldierPolearmAiMixin",
+    "KccSoldierRoleProfileMixin",
+    "KccSoldierAttackCoordinatorMixin",
     "SquadManagerPersistenceMixin"
   ],
   "client": [
