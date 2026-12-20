@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "medievalarms:longsword"
+    "medievalarms:longsword",
+    "magistuarmory:iron_bastardsword"
   ]
 }
