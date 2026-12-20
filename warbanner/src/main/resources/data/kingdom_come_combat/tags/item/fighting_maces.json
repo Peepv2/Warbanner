@@ -1,7 +1,13 @@
 {
   "replace": false,
   "values": [
-    "medievalarms:mace",
-    "medievalarms:warhammer"
+    {
+      "id": "medievalarms:mace",
+      "required": false
+    },
+    {
+      "id": "medievalarms:warhammer",
+      "required": false
+    }
   ]
 }
