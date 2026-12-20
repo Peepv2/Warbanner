@@ -101,6 +101,7 @@ public enum Kit {
                 };
             }
             case "chest":
+                if (medieval) return new String[0];
                 if (dark) return ns("darkagesarmory", "byrnie_chestplate");
                 if (slav) return ns("slavicarmory", "lamellar_mail_chestplate", "rus_chainmail_chestplate");
                 return switch (u) {
@@ -109,13 +110,14 @@ public enum Kit {
                     default -> ek("chainmail_chestplate");
                 };
             case "legs":
-                if (dark || slav) return new String[0];
+                if (medieval || dark || slav) return new String[0];
                 return switch (u) {
                     case SHIELDMAN -> ek("platemail_leggings");
                     case PIKEMAN -> ek("gothic_leggings", "platemail_leggings");
                     default -> ek("chainmail_leggings");
                 };
             default: // feet
+                if (medieval) return new String[0];
                 if (dark) return ns("darkagesarmory", "byrnie_boots");
                 if (slav) return ns("slavicarmory", "lamellar_mail_boots", "rus_chainmail_boots");
                 return switch (u) {
