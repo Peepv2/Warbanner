@@ -8,7 +8,8 @@
     "KccCombatModeMixin",
     "KccSoldierExhaustionMixin",
     "KccSoldierArmorBreakMixin",
-    "KccSoldierAggressiveRetreatMixin"
+    "KccSoldierAggressiveRetreatMixin",
+    "SquadManagerPersistenceMixin"
   ],
   "client": [
     "KccClientVanillaAttackMixin",

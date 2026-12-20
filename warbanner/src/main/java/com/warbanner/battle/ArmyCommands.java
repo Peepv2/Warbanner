@@ -1,0 +1,88 @@
+package com.warbanner.battle;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import com.warbanner.WarBanner;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+
+import java.util.Arrays;
+
+/** Development command adapter for the shared recruitment service. */
+@EventBusSubscriber(modid = WarBanner.MODID)
+public final class ArmyCommands {
+    private ArmyCommands() {}
+
+    @SubscribeEvent
+    public static void register(RegisterCommandsEvent event) {
+        CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
+        var unitArgument = Commands.argument("unit", StringArgumentType.word())
+                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                        Arrays.stream(UnitType.values()).map(u -> u.name().toLowerCase()), builder))
+                .executes(context -> recruit(context,
+                        Formation.parse(StringArgumentType.getString(context, "formation")),
+                        UnitType.parse(StringArgumentType.getString(context, "unit"))));
+        var formationArgument = Commands.argument("formation", StringArgumentType.word())
+                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                        Arrays.stream(Formation.values()).map(f -> f.name().toLowerCase()), builder))
+                .executes(context -> recruit(context,
+                        Formation.parse(StringArgumentType.getString(context, "formation")), UnitType.SWORDSMAN))
+                .then(unitArgument);
+        var countArgument = Commands.argument("count",
+                        IntegerArgumentType.integer(1, RecruitmentService.MAX_RECRUITS_PER_ORDER))
+                .executes(context -> recruit(context, Formation.LINE, UnitType.SWORDSMAN))
+                .then(formationArgument);
+        var recruit = Commands.literal("recruit").then(countArgument);
+        dispatcher.register(Commands.literal("army")
+                .requires(source -> source.getEntity() instanceof ServerPlayer)
+                .then(recruit)
+                .then(Commands.literal("list").executes(ArmyCommands::list)));
+    }
+
+    private static int recruit(CommandContext<CommandSourceStack> context, Formation formation, UnitType unit) {
+        ServerPlayer player = (ServerPlayer) context.getSource().getEntity();
+        int requested = IntegerArgumentType.getInteger(context, "count");
+        RecruitmentService.Result result = RecruitmentService.recruit(player, requested, formation, unit);
+        if (!result.successful()) {
+            player.sendSystemMessage(Component.literal("Your army is full ("
+                    + result.capacity() + " soldiers)."));
+            return 0;
+        }
+
+        int recruited = result.recruited();
+        String unitName = recruited == 1 ? unit.label : switch (unit) {
+            case SWORDSMAN -> "Swordsmen";
+            case SHIELDMAN -> "Shieldmen";
+            case SPEARMAN -> "Spearmen";
+            case PIKEMAN -> "Pikemen";
+        };
+        player.sendSystemMessage(Component.literal("Recruited " + recruited + " " + unitName
+                + " into Squad #" + result.squad().id + ". Press R to open the RTS command view."));
+        return recruited;
+    }
+
+    private static int list(CommandContext<CommandSourceStack> context) {
+        ServerPlayer player = (ServerPlayer) context.getSource().getEntity();
+        int squads = 0;
+        int soldiers = 0;
+        for (Squad squad : SquadManager.all()) {
+            if (!player.getUUID().equals(squad.owner)) continue;
+            squads++;
+            soldiers += squad.members.size();
+            player.sendSystemMessage(Component.literal("Squad #" + squad.id + " — " + squad.members.size()
+                    + " soldiers, " + squad.formation.name().toLowerCase() + ", " + squad.unit.label));
+        }
+        if (squads == 0) player.sendSystemMessage(Component.literal("You have no recruited soldiers yet."));
+        else player.sendSystemMessage(Component.literal("Army total: " + soldiers + "/"
+                + RecruitmentService.MAX_ARMY_SIZE + " soldiers across " + squads + " squads."));
+        return squads;
+    }
+}
