@@ -306,6 +306,14 @@ public class SoldierEntity extends PathfinderMob {
     private boolean tryWalkIn(double dx, double dy, double dz, double horizontal, LivingEntity t) {
         if (!reposition || assistVia != null || assistTarget != null || routing) return false;
         if (horizontal <= 0.05 || horizontal > 16.0 || Math.abs(dy) > 1.2) return false;
+        float travelYaw = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
+        float facingDelta = Math.abs(Mth.wrapDegrees(travelYaw - getYRot()));
+        if (facingDelta > 75.0f) {
+            getNavigation().stop();
+            getMoveControl().setWantedPosition(getX(), getY(), getZ(), 0.0);
+            setDeltaMovement(0.0, getDeltaMovement().y, 0.0);
+            return true; // turn toward the destination before walking instead of backing into it
+        }
         double v = Math.min(0.2 * pace.speedMod * gait, horizontal * 0.35 + 0.03);
         double mx = dx / horizontal * v, mz = dz / horizontal * v;
         AABB swept = getBoundingBox().expandTowards(mx * 3.0, 0.0, mz * 3.0);
@@ -516,9 +524,11 @@ public class SoldierEntity extends PathfinderMob {
         if (rear != null) face(rear);                   // someone behind / beside him just hit him: turn to him, keep his place
         else if (t != null && (!reposition || distanceToSqr(t) <= (unit.reach + 1.0) * (unit.reach + 1.0))) face(t);
         else {                                          // turn to the formation's facing smoothly, never snap
-            boolean keepHeadingWhileWalking = walkedIn && horizontal > 1.5;
+            boolean keepHeadingWhileWalking = walkedIn && horizontal > 1.5 && !reposition;
             if (keepHeadingWhileWalking) formationTurnVelocity = 0.0f;
-            float targetYaw = keepHeadingWhileWalking ? getYRot() : slotYaw;
+            float targetYaw = reposition && horizontal > 0.4
+                    ? (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG)
+                    : keepHeadingWhileWalking ? getYRot() : slotYaw;
             float y = getYRot() + formationTurnStep(targetYaw);
             setYRot(y);
             setYBodyRot(y);
