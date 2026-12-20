@@ -1,11 +1,29 @@
 {
   "replace": false,
   "values": [
-    "medievalarms:spear",
-    "medievalarms:halberd",
-    "magistuarmory:iron_guisarme",
-    "magistuarmory:iron_ranseur",
-    "magistuarmory:iron_ahlspiess",
-    "magistuarmory:iron_pike"
+    {
+      "id": "medievalarms:spear",
+      "required": false
+    },
+    {
+      "id": "medievalarms:halberd",
+      "required": false
+    },
+    {
+      "id": "magistuarmory:iron_guisarme",
+      "required": false
+    },
+    {
+      "id": "magistuarmory:iron_ranseur",
+      "required": false
+    },
+    {
+      "id": "magistuarmory:iron_ahlspiess",
+      "required": false
+    },
+    {
+      "id": "magistuarmory:iron_pike",
+      "required": false
+    }
   ]
 }
