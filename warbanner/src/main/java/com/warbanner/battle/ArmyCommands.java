@@ -29,21 +29,22 @@ public final class ArmyCommands {
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
-        var recruit = Commands.literal("recruit")
-                .then(Commands.argument("count", IntegerArgumentType.integer(1, MAX_RECRUITS_PER_ORDER))
-                        .executes(context -> recruit(context, Formation.LINE, UnitType.SWORDSMAN))
-                        .then(Commands.argument("formation", StringArgumentType.word())
-                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                        Arrays.stream(Formation.values()).map(f -> f.name().toLowerCase()), builder))
-                                .executes(context -> recruit(context,
-                                        Formation.parse(StringArgumentType.getString(context, "formation")),
-                                        UnitType.SWORDSMAN))
-                                .then(Commands.argument("unit", StringArgumentType.word())
-                                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                                Arrays.stream(UnitType.values()).map(u -> u.name().toLowerCase()), builder))
-                                        .executes(context -> recruit(context,
-                                                Formation.parse(StringArgumentType.getString(context, "formation")),
-                                                UnitType.parse(StringArgumentType.getString(context, "unit"))))));
+        var unitArgument = Commands.argument("unit", StringArgumentType.word())
+                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                        Arrays.stream(UnitType.values()).map(u -> u.name().toLowerCase()), builder))
+                .executes(context -> recruit(context,
+                        Formation.parse(StringArgumentType.getString(context, "formation")),
+                        UnitType.parse(StringArgumentType.getString(context, "unit"))));
+        var formationArgument = Commands.argument("formation", StringArgumentType.word())
+                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                        Arrays.stream(Formation.values()).map(f -> f.name().toLowerCase()), builder))
+                .executes(context -> recruit(context,
+                        Formation.parse(StringArgumentType.getString(context, "formation")), UnitType.SWORDSMAN))
+                .then(unitArgument);
+        var countArgument = Commands.argument("count", IntegerArgumentType.integer(1, MAX_RECRUITS_PER_ORDER))
+                .executes(context -> recruit(context, Formation.LINE, UnitType.SWORDSMAN))
+                .then(formationArgument);
+        var recruit = Commands.literal("recruit").then(countArgument);
         dispatcher.register(Commands.literal("army")
                 .requires(source -> source.getEntity() instanceof ServerPlayer)
                 .then(recruit)
