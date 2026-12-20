@@ -12,6 +12,7 @@
     "KccSoldierPolearmAiMixin",
     "KccSoldierRoleProfileMixin",
     "KccSoldierAttackCoordinatorMixin",
+    "KccSoldierAttackFlowMixin",
     "SquadManagerPersistenceMixin"
   ],
   "client": [
