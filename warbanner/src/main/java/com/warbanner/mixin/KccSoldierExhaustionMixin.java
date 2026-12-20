@@ -14,10 +14,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 
 /**
  * KCC's profile-based mob block path ignores the result of its stamina payment.
- * Prevent soldiers that entered a block at zero stamina from getting a free block.
+ * Reject an unperfect block when KCC could not deduct its stamina cost.
  */
 @Mixin(targets = "com.kingdomcomecombat.collision.ServerHitDetectionSystem", remap = false)
 public abstract class KccSoldierExhaustionMixin {
@@ -30,6 +31,7 @@ public abstract class KccSoldierExhaustionMixin {
                     + "Lcom/kingdomcomecombat/collision/ServerHitDetectionSystem$BlockResult;";
     private static final ThreadLocal<Double> STAMINA_AT_BLOCK_START = new ThreadLocal<>();
     private static volatile Object NONE_BLOCK_RESULT;
+    private static volatile Method PERFECT_ACCESSOR;
 
     @Inject(method = BLOCK_METHOD, at = @At("HEAD"), remap = false, require = 0)
     private static void warbanner$captureSoldierStamina(
@@ -49,7 +51,7 @@ public abstract class KccSoldierExhaustionMixin {
     }
 
     @Inject(method = BLOCK_METHOD, at = @At("RETURN"), cancellable = true, remap = false, require = 0)
-    private static void warbanner$denyFreeBlockWhenExhausted(
+    private static void warbanner$denyUnpaidSoldierBlock(
             ServerLevel world,
             LivingEntity attacker,
             LivingEntity target,
@@ -63,9 +65,29 @@ public abstract class KccSoldierExhaustionMixin {
         if (!(target instanceof SoldierEntity)) return;
         Double staminaAtStart = STAMINA_AT_BLOCK_START.get();
         STAMINA_AT_BLOCK_START.remove();
-        if (staminaAtStart == null || staminaAtStart > 0.5D || cir.getReturnValue() == null) return;
-        Object none = noneBlockResult();
-        if (none != null) cir.setReturnValue(none);
+        Object result = cir.getReturnValue();
+        if (staminaAtStart == null || result == null || !isPerfectBlock(result)) return;
+
+        double staminaAfter = ServerStaminaState.getCurrent(target);
+        if (staminaAtStart - staminaAfter < 0.0001D) {
+            Object none = noneBlockResult();
+            if (none != null) cir.setReturnValue(none);
+        }
+    }
+
+    private static boolean isPerfectBlock(Object result) {
+        try {
+            Method accessor = PERFECT_ACCESSOR;
+            if (accessor == null) {
+                accessor = result.getClass().getDeclaredMethod("perfect");
+                accessor.setAccessible(true);
+                PERFECT_ACCESSOR = accessor;
+            }
+            return Boolean.TRUE.equals(accessor.invoke(result));
+        } catch (ReflectiveOperationException | RuntimeException ex) {
+            LOG.error("WarBanner: could not inspect KCC block result; stamina block patch is inactive", ex);
+            return true;
+        }
     }
 
     private static Object noneBlockResult() {
@@ -83,7 +105,7 @@ public abstract class KccSoldierExhaustionMixin {
             NONE_BLOCK_RESULT = cached;
             return cached;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
-            LOG.error("WarBanner: could not resolve KCC's empty block result; exhausted-block patch is inactive", ex);
+            LOG.error("WarBanner: could not resolve KCC's empty block result; stamina block patch is inactive", ex);
             return null;
         }
     }
