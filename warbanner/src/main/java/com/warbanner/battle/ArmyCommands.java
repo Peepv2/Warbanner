@@ -44,6 +44,13 @@ public final class ArmyCommands {
         dispatcher.register(Commands.literal("army")
                 .requires(source -> source.getEntity() instanceof ServerPlayer)
                 .then(recruit)
+                .then(Commands.literal("kit")
+                        .then(Commands.argument("squad", IntegerArgumentType.integer(1))
+                                .then(Commands.argument("kit", StringArgumentType.word())
+                                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                                                Arrays.stream(Kit.values()).filter(Kit::available)
+                                                        .map(k -> k.name().toLowerCase()), builder))
+                                        .executes(ArmyCommands::setKit))))
                 .then(Commands.literal("list").executes(ArmyCommands::list)));
     }
 
@@ -67,6 +74,29 @@ public final class ArmyCommands {
         player.sendSystemMessage(Component.literal("Recruited " + recruited + " " + unitName
                 + " into Squad #" + result.squad().id + ". Press R to open the RTS command view."));
         return recruited;
+    }
+
+    private static int setKit(CommandContext<CommandSourceStack> context) {
+        ServerPlayer player = (ServerPlayer) context.getSource().getEntity();
+        int squadId = IntegerArgumentType.getInteger(context, "squad");
+        Squad squad = SquadManager.get(squadId);
+        if (squad == null || !SquadManager.canCommand(player, squad)) {
+            player.sendSystemMessage(Component.literal("You cannot manage that squad."));
+            return 0;
+        }
+        Kit kit = Kit.parse(StringArgumentType.getString(context, "kit"));
+        if (kit == Kit.VANILLA && !StringArgumentType.getString(context, "kit").equalsIgnoreCase("vanilla")) {
+            player.sendSystemMessage(Component.literal("Unknown kit."));
+            return 0;
+        }
+        if (!kit.available()) {
+            player.sendSystemMessage(Component.literal(kit.label + " is not installed."));
+            return 0;
+        }
+        SquadManager.setKit(player.getServer(), squad, kit);
+        ArmySavedData.capture(player.getServer(), SquadManager.all());
+        player.sendSystemMessage(Component.literal("Squad #" + squadId + " equipped with " + kit.label + "."));
+        return 1;
     }
 
     private static int list(CommandContext<CommandSourceStack> context) {
