@@ -394,7 +394,7 @@ public class SoldierEntity extends PathfinderMob {
 
     /** Preferred distance from a foe. KCC uses weapon hitboxes, so each role holds its own range instead of sharing one cap. */
     public static double standOff(UnitType u) {
-        return WarBanner.kingdomCombat() ? u.combatSpacing : Math.max(1.3, u.reach * 0.85);
+        return WarBanner.kingdomCombat() ? Math.max(u.combatSpacing, u.reach * 0.82) : Math.max(1.3, u.reach * 0.85);
     }
 
     /** Polearm users make a short, deliberate step back when a foe is closing inside their working reach. */
