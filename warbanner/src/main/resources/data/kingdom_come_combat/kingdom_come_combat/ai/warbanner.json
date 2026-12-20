@@ -20,9 +20,9 @@
       ],
       "combo_level": 1,
       "combo_plan_chance": 0.1,
-      "dodge_chance": 0.0,
+      "dodge_chance": 0,
       "ai_level": 2,
-      "stamina_max": 120.0,
+      "stamina_max": 120,
       "stamina_regen_per_tick": 0.18,
       "attack_animation_speed": [
         0.82,
@@ -32,18 +32,18 @@
         0.4,
         0.52
       ],
-      "toughness": 4.0,
-      "worn_armor_durability_multiplier": 1.0,
+      "toughness": 4,
+      "worn_armor_durability_multiplier": 1,
       "follow_up_attack_chance": [
         0.35,
         0.55
       ],
       "max_follow_up_attacks": 2,
-      "keep_distance": false,
+      "keep_distance": true,
       "requires_weapon": true,
-      "combat_enter_distance": 6.0,
+      "combat_enter_distance": 6,
       "attack_distance": 2.2,
-      "approach_distance": 1.6,
+      "approach_distance": 2.2,
       "exhausted_retreat_distance": 1.6
     }
   }
