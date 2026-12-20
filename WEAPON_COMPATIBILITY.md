@@ -15,7 +15,7 @@ When installed, the `MEDIEVAL_ARMS` kit equips each WarBanner troop role with a 
 | Spearman | Spear |
 | Pikeman | Halberd |
 
-The six Medieval Arms weapons are registered in KCC categories and receive weapon-specific damage-panel profiles. WarBanner does not require Medieval Arms; if it is absent, the kit is unavailable and vanilla equipment remains in place.
+All six Medieval Arms weapons receive weapon-specific KCC damage and handling profiles. Longsword, spear/halberd, and mace/warhammer are mapped to KCC's existing longsword, polearm, and fighting-mace move families. Battleaxe receives its own damage profile; KCC does not expose a separate configurable axe attack-move set. WarBanner does not require Medieval Arms; if it is absent, the kit is unavailable and vanilla equipment remains in place.
 
 ### Epic Knights
 
@@ -29,7 +29,7 @@ Do not hard-code a third-party mod as a required dependency. Add its registry ID
 data/kingdom_come_combat/tags/item/
 ```
 
-Common categories include `swords`, `longswords`, `polearms`, `axes`, `hammers`, and `fighting_maces`. Keep `"replace": false` so the compatibility tag extends KCC's built-in entries rather than replacing them.
+Use KCC's actual existing families, such as `swords`, `longswords`, `polearms`, and `fighting_maces`. Do not invent a category by creating a tag file: KCC must already recognize the family in its combat code. Keep `"replace": false` so the compatibility tag extends KCC's built-in entries rather than replacing them.
 
 For weapon-specific damage and handling, add an entry to a JSON file under:
 
