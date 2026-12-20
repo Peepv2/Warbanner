@@ -368,10 +368,11 @@ public class SoldierEntity extends PathfinderMob {
 
     /** Maximum step-out from a formation slot. Polearms keep their distance; shieldmen stay close and anchor the line. */
     public double leash() {
+        double roleLeash = WarBanner.kingdomCombat() ? unit.combatLeash : Double.MAX_VALUE;
         if (hold) return underAttack && !tired
-                ? Math.min(HOLD_COUNTER_LEASH, unit.combatLeash) : Math.min(0.2, unit.combatLeash);
+                ? Math.min(HOLD_COUNTER_LEASH, roleLeash) : Math.min(0.2, roleLeash);
         double paceLeash = tired ? Math.min(pace.leash, 0.9) : pace.leash;
-        return Math.min(paceLeash, unit.combatLeash);
+        return Math.min(paceLeash, roleLeash);
     }
 
     private void updateShield() {
