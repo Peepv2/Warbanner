@@ -10,8 +10,8 @@ import net.minecraft.world.entity.Entity;
 import java.util.UUID;
 
 /**
- * Service for soldier identity: creates a profile when a player recruits a man, reconnects a loaded soldier to his
- * profile, awards experience for kills and records deaths. Test spawns (/battle spawn, no owner) get no profile.
+ * Service for soldier identity: every soldier receives a profile, including ownerless AI/test soldiers.
+ * Profiles reconnect on load, award experience for kills, and preserve casualty history.
  *
  * Experience only feeds the existing veterancy hook (Morale reads it); it does not change combat numbers.
  */
