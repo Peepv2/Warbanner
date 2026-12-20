@@ -32,7 +32,8 @@ public final class RecruitmentService {
         double forwardX = -Math.sin(yaw * Mth.DEG_TO_RAD);
         double forwardZ = Math.cos(yaw * Mth.DEG_TO_RAD);
         Vec3 anchor = player.position().add(forwardX * 8.0, 0.0, forwardZ * 8.0);
-        int team = player.getUUID().hashCode() & 0x7fffffff;
+        // Recruited soldiers belong to the player's faction; ownership is tracked separately by UUID.
+        int team = 0;
 
         Squad squad = SquadManager.create(player.serverLevel(), team, count, anchor, yaw,
                 formation, player.getUUID(), unit);
