@@ -361,16 +361,18 @@ public class SoldierEntity extends PathfinderMob {
     @Override
     public boolean removeWhenFarAway(double distance) { return false; }
 
-    /** Distance he stands from his foe. Capped in KCC mode so he is inside the range its AI attacks from. */
+    /** Preferred distance from a foe. KCC uses weapon hitboxes, so each role holds its own range instead of sharing one cap. */
     public static double standOff(UnitType u) {
-        double w = Math.max(1.3, u.reach * 0.85);
-        return WarBanner.kingdomCombat() ? Math.min(w, KCC_ATTACK_DISTANCE * 0.9) : w;
+        return WarBanner.kingdomCombat() ? u.combatSpacing : Math.max(1.3, u.reach * 0.85);
     }
 
-    /** How far he may leave his place to strike: looser when charging, tight when holding or winded. */
+    /** Maximum step-out from a formation slot. Polearms keep their distance; shieldmen stay close and anchor the line. */
     public double leash() {
-        if (hold) return underAttack && !tired ? HOLD_COUNTER_LEASH : 0.2;   // holders step out a little to hit back
-        return tired ? Math.min(pace.leash, 0.9) : pace.leash;
+        double roleLeash = WarBanner.kingdomCombat() ? unit.combatLeash : Double.MAX_VALUE;
+        if (hold) return underAttack && !tired
+                ? Math.min(HOLD_COUNTER_LEASH, roleLeash) : Math.min(0.2, roleLeash);
+        double paceLeash = tired ? Math.min(pace.leash, 0.9) : pace.leash;
+        return Math.min(paceLeash, roleLeash);
     }
 
     private void updateShield() {
