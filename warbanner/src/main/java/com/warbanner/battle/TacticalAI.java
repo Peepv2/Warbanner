@@ -571,7 +571,7 @@ final class TacticalAI {
         List<SoldierEntity> free = new ArrayList<>();
         for (SoldierEntity s : mine) {
             if (s.assistTarget == null) continue;
-            boolean ok = s.assistTarget instanceof SoldierEntity foe && foe.isAlive()
+            boolean ok = !isPolearm(s.unit) && s.assistTarget instanceof SoldierEntity foe && foe.isAlive()
                     && foe.level() == s.level() && foe.team != s.team
                     && (sq.attackTarget == 0 || foe.squadId == sq.attackTarget || defendingAlly(s, foe, ctx))
                     && (!sq.hold || defendingAlly(s, foe, ctx)) && !sq.routed && s.staminaFrac >= ASSIST_DROP_STAMINA
@@ -650,6 +650,9 @@ final class TacticalAI {
 
         for (SoldierEntity s : order) {
             if (budget <= 0) break;
+            // Polearms remain in their assigned ranks; peeling them into flank/support waypoints
+            // removes their reach advantage and pulls the whole pike line into melee range.
+            if (isPolearm(s.unit)) continue;
             if (s.staminaFrac < ASSIST_MIN_STAMINA || s.morale < 30 || s.tickCount < s.recoverUntil || s.phase() == CombatState.STAGGERED) continue;
             double reachR = radius * (s.idleTicks > 80 ? 1.5 : 1.0);
             if (nearest.get(s) > reachR * reachR) continue;        // too far for this man (restless men look farther)
