@@ -1,0 +1,21 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.warbanner.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "plugin": "com.warbanner.mixin.KccMixinPlugin",
+  "mixins": [
+    "KccCombatModeMixin",
+    "KccSoldierExhaustionMixin",
+    "KccSoldierArmorBreakMixin",
+    "KccSoldierAggressiveRetreatMixin"
+  ],
+  "client": [
+    "KccClientVanillaAttackMixin",
+    "KccCombatAnimationMixin",
+    "KccCombatInputMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

@@ -8,6 +8,9 @@ version = "0.1.0"
 displayName = "War Banner"
 description = "Tactical squad warfare: formations, morale, flanking, cavalry charges."
 
+[[mixins]]
+config = "warbanner.mixins.json"
+
 [[dependencies.warbanner]]
 modId = "neoforge"
 type = "required"
@@ -22,7 +25,14 @@ versionRange = "[1.21.1]"
 ordering = "NONE"
 side = "BOTH"
 
-# Optional integrations: loaded after these so their items/animations exist when ours initialise. None are required.
+[[dependencies.warbanner]]
+modId = "kingdom_come_combat"
+type = "optional"
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "BOTH"
+
+# Optional integrations: loaded after these so their items/animations exist when ours initialise.
 [[dependencies.warbanner]]
 modId = "magistuarmory"
 type = "optional"
@@ -50,10 +60,3 @@ type = "optional"
 versionRange = "[0,)"
 ordering = "AFTER"
 side = "BOTH"
-
-[[dependencies.warbanner]]
-modId = "freshaction"
-type = "optional"
-versionRange = "[0,)"
-ordering = "AFTER"
-side = "CLIENT"

@@ -21,8 +21,8 @@ public class SoldierModel extends HumanoidModel<SoldierEntity> {
         super.setupAnim(s, limbSwing, limbSwingAmount, age, netHeadYaw, headPitch);
         float p = s.phaseProgress(age);
         int style = Mth.clamp(s.attackStyle(), 0, COCKED.length - 1);
-        // Movement poses are added on top of whatever the base model (or another animation mod such as Fresh Action)
-        // already produced, and only while moving; attacks and blocks stay with Kingdom Come Combat / the phases below.
+        // Movement poses are added on top of the base humanoid pose and only while moving;
+        // attacks and blocks stay with Kingdom Come Combat / the phases below.
         int mode = s.moveMode();
         if (mode > 0 && limbSwingAmount > 0.1f) {
             float k = mode == 3 ? 1.1f : mode == 2 ? 0.9f : 0.45f;
