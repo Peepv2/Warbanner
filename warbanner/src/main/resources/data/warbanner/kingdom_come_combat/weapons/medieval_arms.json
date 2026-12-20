@@ -1,0 +1,98 @@
+{
+  "items": {
+    "medievalarms:spear": {
+      "damage_panel": { "thrust": 1.0, "strike": 0.35, "slash": 0.65 },
+      "attack_speed_multiplier": 1.0,
+      "base_impact": 50.0,
+      "block_impact_mitigation": 0.70,
+      "armor_break_multiplier": 0.45,
+      "real_hitbox_size_units": { "x": 4.0, "y": 4.0, "z": 34.0 },
+      "attack_moves": {
+        "right": "attack_right_longweapon",
+        "left": "attack_left_longweapon",
+        "up": "attack_up_longsword",
+        "down": "attack_down_longweapon"
+      },
+      "stance_animations": {
+        "right": "stance_right_longweapon",
+        "left": "stance_left_longweapon",
+        "up": "stance_up_longsword",
+        "down": "stance_down_longweapon"
+      }
+    },
+    "medievalarms:halberd": {
+      "damage_panel": { "thrust": 0.75, "strike": 0.9, "slash": 1.1 },
+      "attack_speed_multiplier": 0.9,
+      "base_impact": 42.0,
+      "block_impact_mitigation": 0.70,
+      "armor_break_multiplier": 0.8,
+      "real_hitbox_size_units": { "x": 5.0, "y": 4.0, "z": 34.0 },
+      "attack_moves": {
+        "right": "attack_right_longweapon",
+        "left": "attack_left_longweapon",
+        "up": "attack_up_longsword",
+        "down": "attack_down_longweapon"
+      },
+      "stance_animations": {
+        "right": "stance_right_longweapon",
+        "left": "stance_left_longweapon",
+        "up": "stance_up_longsword",
+        "down": "stance_down_longweapon"
+      }
+    },
+    "medievalarms:mace": {
+      "damage_panel": { "thrust": 0.0, "strike": 1.7, "slash": 0.0 },
+      "attack_speed_multiplier": 0.8,
+      "base_impact": 40.0,
+      "block_impact_mitigation": 0.65,
+      "armor_break_multiplier": 0.2,
+      "attack_moves": {
+        "right": "attack_right_heavy",
+        "left": "attack_left_heavy",
+        "up": "attack_up_heavy",
+        "down": "attack_down_heavy"
+      }
+    },
+    "medievalarms:battleaxe": {
+      "damage_panel": { "thrust": 0.0, "strike": 0.9, "slash": 0.9 },
+      "attack_speed_multiplier": 0.9,
+      "base_impact": 35.0,
+      "block_impact_mitigation": 0.65,
+      "armor_break_multiplier": 1.2
+    },
+    "medievalarms:warhammer": {
+      "damage_panel": { "thrust": 0.0, "strike": 1.7, "slash": 0.0 },
+      "attack_speed_multiplier": 0.8,
+      "base_impact": 40.0,
+      "block_impact_mitigation": 0.65,
+      "armor_break_multiplier": 0.2,
+      "attack_moves": {
+        "right": "attack_right_heavy",
+        "left": "attack_left_heavy",
+        "up": "attack_up_heavy",
+        "down": "attack_down_heavy"
+      }
+    },
+    "medievalarms:longsword": {
+      "damage_panel": { "thrust": 1.2, "strike": 0.25, "slash": 1.2 },
+      "attack_speed_multiplier": 1.0,
+      "base_impact": 20.0,
+      "block_impact_mitigation": 0.75,
+      "armor_break_multiplier": 1.15,
+      "real_hitbox_size_units": { "x": 5.0, "y": 1.5, "z": 22.5 },
+      "real_hitbox_rotation_degrees": { "x": 0.0, "y": 0.0, "z": -45.0 },
+      "attack_moves": {
+        "right": "attack_right_longsword",
+        "left": "attack_left_longsword",
+        "up": "attack_up_longsword",
+        "down": "attack_down_longsword"
+      },
+      "stance_animations": {
+        "right": "stance_right_longsword",
+        "left": "stance_left_longsword",
+        "up": "stance_up_longsword",
+        "down": "stance_down_longsword"
+      }
+    }
+  }
+}

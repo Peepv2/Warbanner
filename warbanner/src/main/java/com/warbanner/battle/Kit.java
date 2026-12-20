@@ -17,6 +17,7 @@ import net.neoforged.fml.ModList;
  */
 public enum Kit {
     VANILLA("Vanilla", null, false),
+    MEDIEVAL_ARMS("Medieval Arms", "medievalarms", false),
     KNIGHTS("Epic Knights", "magistuarmory", false),
     KNIGHTS_HELM("Epic Knights + helms", "magistuarmory", true),
     DARK_AGES("Dark Ages", "darkagesarmory", false),
@@ -70,8 +71,15 @@ public enum Kit {
     private String[] ids(UnitType u, String slot) {
         boolean ek = modId != null && modId.equals("magistuarmory");
         boolean dark = "darkagesarmory".equals(modId), slav = "slavicarmory".equals(modId);
+        boolean medieval = "medievalarms".equals(modId);
         switch (slot) {
             case "main":
+                if (medieval) return switch (u) {
+                    case SWORDSMAN -> ns("medievalarms", "longsword");
+                    case SHIELDMAN -> ns("medievalarms", "mace");
+                    case SPEARMAN -> ns("medievalarms", "spear");
+                    case PIKEMAN -> ns("medievalarms", "halberd");
+                };
                 return switch (u) {
                     case SWORDSMAN -> slav ? ek("iron_katzbalger", "iron_shortsword") : ek("iron_bastardsword", "iron_shortsword");
                     case SHIELDMAN -> ek("iron_shortsword", "iron_katzbalger");
@@ -93,6 +101,7 @@ public enum Kit {
                 };
             }
             case "chest":
+                if (medieval) return new String[0];
                 if (dark) return ns("darkagesarmory", "byrnie_chestplate");
                 if (slav) return ns("slavicarmory", "lamellar_mail_chestplate", "rus_chainmail_chestplate");
                 return switch (u) {
@@ -101,13 +110,14 @@ public enum Kit {
                     default -> ek("chainmail_chestplate");
                 };
             case "legs":
-                if (dark || slav) return new String[0];
+                if (medieval || dark || slav) return new String[0];
                 return switch (u) {
                     case SHIELDMAN -> ek("platemail_leggings");
                     case PIKEMAN -> ek("gothic_leggings", "platemail_leggings");
                     default -> ek("chainmail_leggings");
                 };
             default: // feet
+                if (medieval) return new String[0];
                 if (dark) return ns("darkagesarmory", "byrnie_boots");
                 if (slav) return ns("slavicarmory", "lamellar_mail_boots", "rus_chainmail_boots");
                 return switch (u) {

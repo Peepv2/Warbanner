@@ -17,6 +17,7 @@ import net.minecraft.world.level.pathfinder.Path;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -1058,6 +1059,25 @@ public class SquadManager {
             if (d < bd) { bd = d; best = s; }
         }
         return best;
+    }
+
+    /** Reapply the squad's saved equipment when a soldier's chunk loads. */
+    @SubscribeEvent
+    public static void onSoldierJoin(EntityJoinLevelEvent e) {
+        if (!(e.getEntity() instanceof SoldierEntity soldier)) return;
+        Squad squad = squadOf(soldier.getUUID());
+        if (squad == null) return;
+        float health = soldier.getHealth();
+        float stamina = soldier.stamina;
+        int morale = soldier.morale;
+        soldier.applyUnit(squad.unit, squad.team);
+        squad.kit.apply(soldier, squad.unit);
+        soldier.setHealth(Math.min(health, soldier.getMaxHealth()));
+        soldier.stamina = stamina;
+        soldier.morale = morale;
+        soldier.squadId = squad.id;
+        soldier.hold = squad.hold;
+        soldier.pace = squad.pace;
     }
 
     /** Sends every squad snapshot to every player in the same dimension (fog of war comes later). */
