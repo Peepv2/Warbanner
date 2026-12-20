@@ -32,6 +32,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: WarBanner-${{ github.sha }}
-          path: warbanner/warbanner/build/libs/*.jar
+          path: warbanner/build/libs/*.jar
           if-no-files-found: error
           retention-days: 7
