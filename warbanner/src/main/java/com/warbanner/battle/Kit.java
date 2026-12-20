@@ -11,9 +11,9 @@ import net.neoforged.fml.ModList;
 
 /**
  * Optional equipment sets from other mods (Epic Knights and its addons). Items are looked up by registry id at the
- * moment a kit is applied; any id that is not installed is skipped and the unit's normal vanilla item is kept, so a
- * missing mod never breaks anything. Weapons and shields are the ones Kingdom Come Combat already has data for, so
- * the combat itself stays KCC's. Armor kits keep the team-coloured cap unless the "helms" variant is chosen.
+ * moment a kit is applied; any id that is not installed is skipped and the unit's baseline item is kept, so a
+ * missing mod never breaks anything. KCC remains responsible for weapon combat and animation behavior. Optional
+ * armor kits may add headgear, but faction identity is never represented by dyed helmets.
  */
 public enum Kit {
     VANILLA("Vanilla", null, false),
