@@ -43,6 +43,24 @@ public final class SoldierProfiles {
     public static void attach(MinecraftServer server, SoldierEntity s) {
         SoldierProfile p = ProfileSavedData.get(server).find(s.getUUID());
         if (p == null) return;
+        apply(s, p);
+    }
+
+    /** Backfills soldiers from worlds created before profiles existed, using their saved squad owner. */
+    public static void ensureForSquad(MinecraftServer server, SoldierEntity s, Squad squad) {
+        if (server == null || squad.owner == null) return;
+        ProfileSavedData data = ProfileSavedData.get(server);
+        SoldierProfile p = data.find(s.getUUID());
+        if (p == null) {
+            RandomSource r = s.getRandom();
+            String name = FIRST[r.nextInt(FIRST.length)] + " " + BY[r.nextInt(BY.length)];
+            p = new SoldierProfile(s.getUUID(), name, squad.unit, squad.owner, s.level().getGameTime());
+            data.add(p);
+        }
+        apply(s, p);
+    }
+
+    private static void apply(SoldierEntity s, SoldierProfile p) {
         s.profileApplied = true;
         if (!p.alive) return;
         s.veterancy = p.veterancy();
