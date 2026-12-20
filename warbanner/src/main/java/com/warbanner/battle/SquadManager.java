@@ -51,7 +51,7 @@ public class SquadManager {
     }
 
     public static boolean canCommand(ServerPlayer p, Squad s) {
-        return (s.owner != null && s.owner.equals(p.getUUID())) || p.hasPermissions(2);
+        return s.owner != null && s.owner.equals(p.getUUID());
     }
 
     public static Squad create(ServerLevel level, int team, int count, Vec3 anchor, float yaw, Formation f,
