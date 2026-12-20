@@ -32,10 +32,10 @@ public abstract class KccSoldierRoleProfileMixin {
         int interval;
         double desire, blockChance, perfectBlockChance;
         switch (soldier.unit) {
-            case SHIELDMAN -> { interval = 13; desire = 0.86; blockChance = 0.58; perfectBlockChance = 0.18; }
-            case SPEARMAN -> { interval = 13; desire = 0.84; blockChance = 0.20; perfectBlockChance = 0.16; }
-            case PIKEMAN -> { interval = 15; desire = 0.80; blockChance = 0.18; perfectBlockChance = 0.14; }
-            case SWORDSMAN -> { interval = 14; desire = 0.80; blockChance = 0.28; perfectBlockChance = 0.20; }
+            case SHIELDMAN -> { interval = 13; desire = 1.0; blockChance = 0.58; perfectBlockChance = 0.18; }
+            case SPEARMAN -> { interval = 13; desire = 1.0; blockChance = 0.20; perfectBlockChance = 0.16; }
+            case PIKEMAN -> { interval = 15; desire = 1.0; blockChance = 0.18; perfectBlockChance = 0.14; }
+            case SWORDSMAN -> { interval = 14; desire = 1.0; blockChance = 0.28; perfectBlockChance = 0.20; }
             default -> {
                 interval = base.minAttackIntervalTicks();
                 desire = base.attackDesirePerHalfSecond();
