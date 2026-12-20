@@ -112,6 +112,10 @@ public class SoldierEntity extends PathfinderMob {
     public int avoidUntil;
     public Vec3 assistVia;                 // waypoint beside the enemy line he is circling round to reach a flank/rear spot
     public int assistViaUntil;             // tickCount after which he gives up on the waypoint
+    public UUID laneFoe;                   // enemy whose direct attack ring this soldier has reserved
+    public double laneAngle = Double.NaN;  // fixed world-space bearing around that enemy
+    public boolean laneWaiting;            // no unoccupied attack lane is currently available
+    public boolean supportFire;            // rear-rank polearm target is inside KCC's attack-start window
 
     // ---- combat, driven by CombatService
     public float stamina = CombatService.MAX_STAMINA;
@@ -354,6 +358,33 @@ public class SoldierEntity extends PathfinderMob {
         super.knockback(strength * scale, x, z);
     }
 
+    /** Gentle ally-only separation for soldiers that have already drifted into one another. */
+    private void separateFromAllies() {
+        double pushX = 0.0, pushZ = 0.0;
+        AABB nearby = getBoundingBox().inflate(0.8, 0.15, 0.8);
+        for (SoldierEntity ally : level().getEntitiesOfClass(SoldierEntity.class, nearby,
+                other -> other != this && other.isAlive() && other.team == team && !other.routing)) {
+            if (Math.abs(ally.getY() - getY()) > 1.0) continue;
+            double dx = getX() - ally.getX(), dz = getZ() - ally.getZ();
+            double distance = Math.sqrt(dx * dx + dz * dz);
+            if (distance >= 0.8) continue;
+            if (distance < 0.01) {
+                double angle = ((getUUID().hashCode() ^ ally.getUUID().hashCode()) & 0xFFFF)
+                        * (Math.PI * 2.0 / 65536.0);
+                dx = Math.cos(angle); dz = Math.sin(angle); distance = 1.0;
+            }
+            double force = (0.8 - distance) * 0.10;
+            pushX += dx / distance * force;
+            pushZ += dz / distance * force;
+        }
+        double length = Math.sqrt(pushX * pushX + pushZ * pushZ);
+        if (length < 1.0e-4) return;
+        double cap = 0.045;
+        if (length > cap) { pushX *= cap / length; pushZ *= cap / length; }
+        if (!level().noCollision(this, getBoundingBox().move(pushX, 0.0, pushZ))) return;
+        setDeltaMovement(getDeltaMovement().add(pushX, 0.0, pushZ));
+    }
+
     /** Soldiers never shove each other or the player; formation slots stay exact. */
     @Override
     public boolean isPushable() { return false; }
@@ -507,6 +538,21 @@ public class SoldierEntity extends PathfinderMob {
             if (retreatGoal != null) {
                 goalX = retreatGoal.x;
                 goalZ = retreatGoal.z;
+            } else if (supportFire || laneWaiting) {
+                // Hold the assigned post until a legal attack lane opens.
+            } else if (laneFoe != null && laneFoe.equals(t.getUUID()) && !Double.isNaN(laneAngle)) {
+                double desired = standOff(unit);
+                double laneX = t.getX() + Math.cos(laneAngle) * desired;
+                double laneZ = t.getZ() + Math.sin(laneAngle) * desired;
+                double offsetX = laneX - slot.x, offsetZ = laneZ - slot.z;
+                double offset = Math.sqrt(offsetX * offsetX + offsetZ * offsetZ);
+                double maxOffset = leash();
+                if (offset > maxOffset && offset > 1.0e-4) {
+                    laneX = slot.x + offsetX / offset * maxOffset;
+                    laneZ = slot.z + offsetZ / offset * maxOffset;
+                }
+                goalX = laneX;
+                goalZ = laneZ;
             } else if (phase() != CombatState.RECOVERY && assistVia == null) {
                 // Non-polearms close to their preferred distance; polearms use the same attack window but can step out above.
                 double vx = slot.x - t.getX(), vz = slot.z - t.getZ(), len = Math.sqrt(vx * vx + vz * vz);
@@ -589,6 +635,8 @@ public class SoldierEntity extends PathfinderMob {
             double wave = Math.sin((tickCount + lookPhase) * 0.045) * Math.max(0.0, Math.sin((tickCount + lookPhase) * 0.011));
             setYHeadRot(getYRot() + (float) (wave * 32.0));
         }
+
+        if (!routing && tickCount % 2 == 0) separateFromAllies();
 
         if (limitOn) {
             double over = getX() * limDirX + getZ() * limDirZ - limDist;
