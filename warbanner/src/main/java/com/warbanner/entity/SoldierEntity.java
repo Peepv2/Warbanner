@@ -366,6 +366,38 @@ public class SoldierEntity extends PathfinderMob {
         return WarBanner.kingdomCombat() ? u.combatSpacing : Math.max(1.3, u.reach * 0.85);
     }
 
+    /** Polearm users make a short, deliberate step back when a foe is closing inside their working reach. */
+    private Vec3 polearmRetreatGoal(LivingEntity target) {
+        if ((unit != UnitType.SPEARMAN && unit != UnitType.PIKEMAN) || hold || routing
+                || reposition || assistVia != null || phase() == CombatState.RECOVERY) return null;
+        double dx = target.getX() - getX(), dz = target.getZ() - getZ();
+        double distance = Math.sqrt(dx * dx + dz * dz);
+        double preferred = standOff(unit);
+        if (distance < 0.1 || distance > preferred + 0.45) return null;
+        double ux = dx / distance, uz = dz / distance;
+        double yaw = yBodyRot * Mth.DEG_TO_RAD;
+        double front = ux * -Math.sin(yaw) + uz * Math.cos(yaw);
+        if (front < -0.15) return null; // if the enemy has passed the point, turn and fight rather than backing away
+        Vec3 relativeVelocity = target.getDeltaMovement().subtract(getDeltaMovement());
+        double closingSpeed = -(relativeVelocity.x * ux + relativeVelocity.z * uz);
+        if (closingSpeed < 0.015 && distance > preferred - 0.4) return null;
+        double retreat = Mth.clamp(preferred - distance + 0.25, 0.2, 0.9);
+        Vec3 candidate = position().add(-ux * retreat, 0.0, -uz * retreat);
+        double sx = candidate.x - slot.x, sz = candidate.z - slot.z;
+        double slotDrift = Math.sqrt(sx * sx + sz * sz);
+        if (slotDrift > 1.15) {
+            double scale = 1.15 / slotDrift;
+            candidate = new Vec3(slot.x + sx * scale, candidate.y, slot.z + sz * scale);
+        }
+        Vec3 delta = candidate.subtract(position());
+        if (delta.horizontalDistanceSqr() < 0.0025) return null;
+        AABB swept = getBoundingBox().expandTowards(delta.x, 0.0, delta.z);
+        if (!level().noBlockCollision(this, swept)) return null;
+        boolean allyBlocks = !level().getEntitiesOfClass(SoldierEntity.class, swept,
+                e -> e != this && e.isAlive() && e.team == team).isEmpty();
+        return allyBlocks ? null : candidate;
+    }
+
     /** Maximum step-out from a formation slot. Polearms keep their distance; shieldmen stay close and anchor the line. */
     public double leash() {
         double roleLeash = WarBanner.kingdomCombat() ? unit.combatLeash : Double.MAX_VALUE;
@@ -470,8 +502,13 @@ public class SoldierEntity extends PathfinderMob {
         double goalX = slot.x, goalZ = slot.z;
         if (t != null && !reposition) {
             getLookControl().setLookAt(t, 30f, 30f);
-            // footwork: step in to strike, fall back into rank while recovering, never leave the slot by much
-            if (phase() != CombatState.RECOVERY && assistVia == null) {
+            // Polearms react to a closing enemy instead of blindly accepting a point-blank engagement.
+            Vec3 retreatGoal = phase() == CombatState.RECOVERY || assistVia != null ? null : polearmRetreatGoal(t);
+            if (retreatGoal != null) {
+                goalX = retreatGoal.x;
+                goalZ = retreatGoal.z;
+            } else if (phase() != CombatState.RECOVERY && assistVia == null) {
+                // Non-polearms close to their preferred distance; polearms use the same attack window but can step out above.
                 double vx = slot.x - t.getX(), vz = slot.z - t.getZ(), len = Math.sqrt(vx * vx + vz * vz);
                 if (len > 1e-4) {
                     double want = standOff(unit);
