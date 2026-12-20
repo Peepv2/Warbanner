@@ -15,7 +15,7 @@ import java.util.*;
 
 /**
  * How a broken man runs. He drops everything (target, slot, formation), picks a spot away from the enemy that he can
- * actually reach, and sprints for it.
+ * actually reach, and retreats at a controlled pace.
  *
  * Panic vs stamina (decision): panic is adrenaline, so for the first 8 seconds he runs at ADRENALINE speed whatever his
  * stamina. After that he runs at SPRINT speed while he has stamina and drops to SPENT speed (still faster than a walk)
@@ -23,7 +23,7 @@ import java.util.*;
  * SoldierStamina pool, so there is no second stamina system, and a man who rallies comes back tired.
  */
 final class Rout {
-    static final double ADRENALINE_SPEED = 1.9, SPRINT_SPEED = 1.5, SPENT_SPEED = 1.15;   // charge is 1.5
+    static final double ADRENALINE_SPEED = 1.25, SPRINT_SPEED = 1.15, SPENT_SPEED = 1.0;
     static final int ADRENALINE_TICKS = 160;
     static final double PANIC_DRAIN = 0.5;                  // stamina per tick while running (charge is 0.85)
     private static final double[] ANGLES = {0, 35, -35, 70, -70, 105, -105, 140, -140, 180};
@@ -67,7 +67,7 @@ final class Rout {
         s.fleeProgressPos = now;
         if (escaping && s.fleeStill >= 2) {
             Vec3 away = awayDirection(s, threats, sq);
-            double vx = away.x * 0.35, vz = away.z * 0.35;
+            double vx = away.x * 0.18, vz = away.z * 0.18;
             if (level.noBlockCollision(s, s.getBoundingBox().expandTowards(vx * 3.0, 0.0, vz * 3.0))) {
                 s.setDeltaMovement(vx, s.getDeltaMovement().y, vz);
                 s.hurtMarked = true;
@@ -165,7 +165,7 @@ final class Rout {
     private static boolean fallbackPass(ServerLevel level, SoldierEntity s, List<SoldierEntity> threats, Squad sq,
                                         double speed, boolean avoidEnemies) {
         Vec3 away = awayDirection(s, threats, sq);
-        double probe = 2.5; // cover the full five-tick squad-update interval at sprint speed
+        double probe = 2.0; // short checked escape step; speed is intentionally below a full sprint
         for (double degrees : ANGLES) {
             double angle = degrees * Mth.DEG_TO_RAD;
             double dx = away.x * Math.cos(angle) - away.z * Math.sin(angle);
@@ -189,7 +189,7 @@ final class Rout {
             if (!level.noBlockCollision(s, swept) || !level.noBlockCollision(s, landing) || (avoidEnemies && enemyInLane)) continue;
 
             s.getNavigation().stop();
-            double velocity = Math.min(0.42, s.getAttributeValue(Attributes.MOVEMENT_SPEED) * speed);
+            double velocity = Math.min(0.28, s.getAttributeValue(Attributes.MOVEMENT_SPEED) * speed);
             s.setDeltaMovement(dx * velocity, s.getDeltaMovement().y, dz * velocity);
             float yaw = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
             s.setYRot(yaw); s.setYBodyRot(yaw); s.setYHeadRot(yaw);
