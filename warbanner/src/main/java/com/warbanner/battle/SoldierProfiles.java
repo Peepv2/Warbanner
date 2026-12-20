@@ -41,9 +41,10 @@ public final class SoldierProfiles {
 
     /** Reconnects a soldier loaded from disk to his profile (name and veterancy). */
     public static void attach(MinecraftServer server, SoldierEntity s) {
-        s.profileApplied = true;
         SoldierProfile p = ProfileSavedData.get(server).find(s.getUUID());
-        if (p == null || !p.alive) return;
+        if (p == null) return;
+        s.profileApplied = true;
+        if (!p.alive) return;
         s.veterancy = p.veterancy();
         if (!s.hasCustomName()) s.setCustomName(Component.literal(p.name));
     }
