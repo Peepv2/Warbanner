@@ -44,7 +44,7 @@
       "combat_enter_distance": 6,
       "attack_distance": 2.2,
       "approach_distance": 2.2,
-      "exhausted_retreat_distance": 1.6
+      "exhausted_retreat_distance": 4
     }
   }
 }
