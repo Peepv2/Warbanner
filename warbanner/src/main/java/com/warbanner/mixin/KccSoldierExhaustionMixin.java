@@ -37,10 +37,10 @@ public abstract class KccSoldierExhaustionMixin {
     private static volatile Method PERFECT_ACCESSOR;
 
     @Shadow(remap = false)
-    private static double attackImpact(LivingEntity attacker, ActiveServerAttack attack) { }
+    private static double attackImpact(LivingEntity attacker, ActiveServerAttack attack) { throw new AssertionError(); }
 
     @Shadow(remap = false)
-    private static double blockImpactMitigation(LivingEntity blocker) { }
+    private static double blockImpactMitigation(LivingEntity blocker) { throw new AssertionError(); }
 
     @Inject(method = BLOCK_METHOD, at = @At("HEAD"), remap = false, require = 1)
     private static void warbanner$captureSoldierStamina(
