@@ -11,7 +11,6 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
-import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -64,7 +63,6 @@ public final class ArmyCommands {
         }
         count = Math.min(count, available);
 
-        Vec2 rotation = player.getRotationVector().toVector2();
         float yaw = player.getYRot();
         double forwardX = -Math.sin(yaw * Mth.DEG_TO_RAD);
         double forwardZ = Math.cos(yaw * Mth.DEG_TO_RAD);
