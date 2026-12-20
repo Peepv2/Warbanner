@@ -39,11 +39,11 @@
         0.55
       ],
       "max_follow_up_attacks": 2,
-      "keep_distance": true,
+      "keep_distance": false,
       "requires_weapon": true,
       "combat_enter_distance": 6,
       "attack_distance": 2.2,
-      "approach_distance": 2.2,
+      "approach_distance": 1.6,
       "exhausted_retreat_distance": 4
     }
   }
