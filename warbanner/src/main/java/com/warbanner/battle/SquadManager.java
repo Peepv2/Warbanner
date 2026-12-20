@@ -1068,9 +1068,9 @@ public class SquadManager {
     public static void onSoldierJoin(EntityJoinLevelEvent e) {
         if (!(e.getEntity() instanceof SoldierEntity soldier) || e.getLevel().isClientSide()) return;
         MinecraftServer server = e.getLevel().getServer();
-        if (server != null && !soldier.profileApplied) SoldierProfiles.attach(server, soldier);
         Squad squad = squadOf(soldier.getUUID());
         if (squad == null) return;
+        if (server != null && !soldier.profileApplied) SoldierProfiles.ensureForSquad(server, soldier, squad);
         float health = soldier.getHealth();
         float stamina = soldier.stamina;
         int morale = soldier.morale;
