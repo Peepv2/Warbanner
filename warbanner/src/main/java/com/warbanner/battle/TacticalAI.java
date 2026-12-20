@@ -1,7 +1,6 @@
 package com.warbanner.battle;
 
 import com.warbanner.entity.SoldierEntity;
-import com.warbanner.entity.UnitType;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
