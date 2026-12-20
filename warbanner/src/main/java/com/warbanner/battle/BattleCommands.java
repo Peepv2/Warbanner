@@ -144,7 +144,7 @@ public class BattleCommands {
     private static int debug(CommandContext<CommandSourceStack> c) {
         boolean combatMode = c.getSource().getEntity() instanceof ServerPlayer player
                 && CombatModeState.isActive(player.getUUID());
-        c.getSource().sendSuccess(() -> Component.literal("Warbanner build 4.11 (KCC combat mode + Fresh Action compatibility) | Kingdom Come Combat loaded: " + WarBanner.kingdomCombat()
+        c.getSource().sendSuccess(() -> Component.literal("Warbanner build 4.22 (reviewed infantry lanes, overflow holding, ally separation) | Kingdom Come Combat loaded: " + WarBanner.kingdomCombat()
                 + " | player combat mode: " + combatMode
                 + " | KCC attack-turn bridge active: " + KccBridge.active() + " | contact lines: " + ContactLine.active()), false);
         for (Squad s : SquadManager.all())
