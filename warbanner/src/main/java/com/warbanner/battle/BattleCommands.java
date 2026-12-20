@@ -117,7 +117,7 @@ public class BattleCommands {
         Vec3 anchor = src.getPosition().add(fx * 8, 0, fz * 8);
         float squadYaw = team == 0 ? yaw : yaw + 180f;
         Squad sq = SquadManager.create(src.getLevel(), team, count, anchor, squadYaw, f,
-                src.getEntity() != null ? src.getEntity().getUUID() : null, u);
+                null, u); // Battle spawns are neutral test/AI armies, never player-commandable.
         src.sendSuccess(() -> Component.literal("Spawned squad #" + sq.id + " (team " + team + ", " + count + " " + u.label + ")"), true);
         return sq.id;
     }
