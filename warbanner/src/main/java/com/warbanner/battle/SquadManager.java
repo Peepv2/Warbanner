@@ -69,6 +69,7 @@ public class SquadManager {
             s.setYHeadRot(yaw);
             s.setYBodyRot(yaw);
             s.applyUnit(unit, team);
+            SoldierProfiles.onRecruited(level.getServer(), s, unit, owner);   // name + persistent profile (owned recruits only)
             squad.members.add(s.getUUID());
             SOLDIERS.add(s.getUUID());
             level.addFreshEntity(s);
@@ -151,6 +152,7 @@ public class SquadManager {
     public static void onDeath(LivingDeathEvent e) {
         if (!(e.getEntity() instanceof SoldierEntity s)) return;
         Morale.onDeath(s, e.getSource());
+        SoldierProfiles.onDeath(s, e.getSource());
         UUID u = s.getUUID();
         SOLDIERS.remove(u);
         for (Squad sq : SQUADS.values()) sq.members.remove(u);
