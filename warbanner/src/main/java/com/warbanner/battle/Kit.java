@@ -17,6 +17,7 @@ import net.neoforged.fml.ModList;
  */
 public enum Kit {
     VANILLA("Vanilla", null, false),
+    MEDIEVAL_ARMS("Medieval Arms", "medievalarms", false),
     KNIGHTS("Epic Knights", "magistuarmory", false),
     KNIGHTS_HELM("Epic Knights + helms", "magistuarmory", true),
     DARK_AGES("Dark Ages", "darkagesarmory", false),
@@ -70,8 +71,15 @@ public enum Kit {
     private String[] ids(UnitType u, String slot) {
         boolean ek = modId != null && modId.equals("magistuarmory");
         boolean dark = "darkagesarmory".equals(modId), slav = "slavicarmory".equals(modId);
+        boolean medieval = "medievalarms".equals(modId);
         switch (slot) {
             case "main":
+                if (medieval) return switch (u) {
+                    case SWORDSMAN -> ns("medievalarms", "longsword");
+                    case SHIELDMAN -> ns("medievalarms", "mace");
+                    case SPEARMAN -> ns("medievalarms", "spear");
+                    case PIKEMAN -> ns("medievalarms", "halberd");
+                };
                 return switch (u) {
                     case SWORDSMAN -> slav ? ek("iron_katzbalger", "iron_shortsword") : ek("iron_bastardsword", "iron_shortsword");
                     case SHIELDMAN -> ek("iron_shortsword", "iron_katzbalger");
