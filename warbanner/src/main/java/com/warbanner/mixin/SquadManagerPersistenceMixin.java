@@ -48,4 +48,10 @@ public abstract class SquadManagerPersistenceMixin {
     private static void warbanner$saveBeforeShutdown(ServerStoppingEvent event, CallbackInfo ci) {
         ArmySavedData.capture(event.getServer(), SQUADS.values());
     }
+
+    @Inject(method = "onStopping", at = @At("TAIL"), require = 1)
+    private static void warbanner$resetServerSession(ServerStoppingEvent event, CallbackInfo ci) {
+        warbanner$restored = false;
+        warbanner$lastSaveTick = -1;
+    }
 }
