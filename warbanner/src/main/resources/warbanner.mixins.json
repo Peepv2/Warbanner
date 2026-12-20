@@ -5,7 +5,8 @@
   "compatibilityLevel": "JAVA_21",
   "plugin": "com.warbanner.mixin.KccMixinPlugin",
   "mixins": [
-    "KccCombatModeMixin"
+    "KccCombatModeMixin",
+    "KccSoldierExhaustionMixin"
   ],
   "client": [
     "KccClientVanillaAttackMixin",
