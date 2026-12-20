@@ -15,7 +15,7 @@ When installed, the `MEDIEVAL_ARMS` kit equips each WarBanner troop role with a 
 | Spearman | Spear |
 | Pikeman | Halberd |
 
-All six Medieval Arms weapons receive weapon-specific KCC damage and handling profiles. Longsword, spear/halberd, and mace/warhammer are mapped to KCC's existing longsword, polearm, and fighting-mace move families. Battleaxe receives its own damage profile; KCC does not expose a separate configurable axe attack-move set. WarBanner does not require Medieval Arms; if it is absent, the kit is unavailable and vanilla equipment remains in place.
+All six Medieval Arms weapons receive weapon-specific KCC damage and handling profiles. Longsword, spear/halberd, and mace/warhammer are mapped to KCC's existing longsword, polearm, and fighting-mace move families. The swords and battleaxe are also added to Minecraft's standard sword/axe tags, which KCC uses for general weapon recognition. Battleaxe receives its own damage profile; its directional behavior uses KCC's existing axe handling rather than a custom move family. WarBanner does not require Medieval Arms; if it is absent, the kit is unavailable and vanilla equipment remains in place.
 
 ### Epic Knights
 
@@ -29,7 +29,7 @@ Do not hard-code a third-party mod as a required dependency. Add its registry ID
 data/kingdom_come_combat/tags/item/
 ```
 
-Use KCC's actual existing families, such as `swords`, `longswords`, `polearms`, and `fighting_maces`. Do not invent a category by creating a tag file: KCC must already recognize the family in its combat code. Keep `"replace": false` so the compatibility tag extends KCC's built-in entries rather than replacing them.
+Use KCC's actual existing families, such as `longswords`, `polearms`, and `fighting_maces`, plus Minecraft's standard `minecraft:swords` and `minecraft:axes` tags for general weapon recognition. Do not invent a category by creating a tag file: KCC must already recognize the family in its combat code. Keep `"replace": false` so the compatibility tag extends KCC's built-in entries rather than replacing them.
 
 For weapon-specific damage and handling, add an entry to a JSON file under:
 
