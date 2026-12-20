@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class KccSoldierArmorBreakMixin {
     private static final ThreadLocal<LivingEntity> CURRENT_ARMOR_TARGET = new ThreadLocal<>();
 
-    @Inject(method = "applyArmorReductionAndDurability", at = @At("HEAD"), remap = false, require = 0)
+    @Inject(method = "applyArmorReductionAndDurability", at = @At("HEAD"), remap = false, require = 1)
     private static void warbanner$captureArmorTarget(
             LivingEntity attacker,
             LivingEntity target,
@@ -32,7 +32,7 @@ public abstract class KccSoldierArmorBreakMixin {
         }
     }
 
-    @Inject(method = "applyArmorReductionAndDurability", at = @At("RETURN"), remap = false, require = 0)
+    @Inject(method = "applyArmorReductionAndDurability", at = @At("RETURN"), remap = false, require = 1)
     private static void warbanner$clearArmorTarget(
             LivingEntity attacker,
             LivingEntity target,
@@ -48,7 +48,7 @@ public abstract class KccSoldierArmorBreakMixin {
                     target = "Lnet/minecraft/world/item/ItemStack;setDamageValue(I)V"
             ),
             remap = false,
-            require = 0
+            require = 1
     )
     private static void warbanner$breakDepletedSoldierArmor(ItemStack stack, int damage) {
         stack.setDamageValue(damage);
