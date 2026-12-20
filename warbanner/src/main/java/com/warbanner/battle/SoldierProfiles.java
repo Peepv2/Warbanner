@@ -28,9 +28,9 @@ public final class SoldierProfiles {
 
     private SoldierProfiles() {}
 
-    /** Called when a recruited soldier is created, before he is added to the world. */
-    public static void onRecruited(MinecraftServer server, SoldierEntity s, UnitType unit, UUID owner) {
-        if (server == null || owner == null) return;
+    /** Called when any soldier is created, before he is added to the world. Ownerless AI soldiers get identities too. */
+    public static void onCreated(MinecraftServer server, SoldierEntity s, UnitType unit, UUID owner) {
+        if (server == null) return;
         RandomSource r = s.getRandom();
         String name = FIRST[r.nextInt(FIRST.length)] + " " + BY[r.nextInt(BY.length)];
         SoldierProfile p = new SoldierProfile(s.getUUID(), name, unit, owner, s.level().getGameTime());
