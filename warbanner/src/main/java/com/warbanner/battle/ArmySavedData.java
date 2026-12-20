@@ -9,7 +9,6 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -45,7 +44,6 @@ public final class ArmySavedData extends SavedData {
             CompoundTag squad = squads.getCompound(i);
             ResourceLocation dimensionId = ResourceLocation.tryParse(squad.getString("Dimension"));
             if (dimensionId == null) continue;
-            ResourceLocation formationId = ResourceLocation.tryParse("warbanner:" + squad.getString("Formation").toLowerCase());
             Formation formation = Formation.parse(squad.getString("Formation"));
             UnitType unit = UnitType.parse(squad.getString("Unit"));
             Kit kit = Kit.parse(squad.getString("Kit"));
