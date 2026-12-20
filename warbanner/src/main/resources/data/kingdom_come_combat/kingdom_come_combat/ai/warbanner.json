@@ -15,8 +15,8 @@
         0.3
       ],
       "perfect_block_chance": [
-        0.1,
-        0.18
+        0.2,
+        0.24
       ],
       "combo_level": 1,
       "combo_plan_chance": 0.1,
