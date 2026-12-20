@@ -1,7 +1,13 @@
 {
   "replace": false,
   "values": [
-    "medievalarms:longsword",
-    "magistuarmory:iron_bastardsword"
+    {
+      "id": "medievalarms:longsword",
+      "required": false
+    },
+    {
+      "id": "magistuarmory:iron_bastardsword",
+      "required": false
+    }
   ]
 }
