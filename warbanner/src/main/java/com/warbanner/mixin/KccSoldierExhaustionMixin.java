@@ -33,7 +33,7 @@ public abstract class KccSoldierExhaustionMixin {
     private static volatile Object NONE_BLOCK_RESULT;
     private static volatile Method PERFECT_ACCESSOR;
 
-    @Inject(method = BLOCK_METHOD, at = @At("HEAD"), remap = false, require = 0)
+    @Inject(method = BLOCK_METHOD, at = @At("HEAD"), remap = false, require = 1)
     private static void warbanner$captureSoldierStamina(
             ServerLevel world,
             LivingEntity attacker,
@@ -50,7 +50,7 @@ public abstract class KccSoldierExhaustionMixin {
         }
     }
 
-    @Inject(method = BLOCK_METHOD, at = @At("RETURN"), cancellable = true, remap = false, require = 0)
+    @Inject(method = BLOCK_METHOD, at = @At("RETURN"), cancellable = true, remap = false, require = 1)
     private static void warbanner$denyUnpaidSoldierBlock(
             ServerLevel world,
             LivingEntity attacker,
