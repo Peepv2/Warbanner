@@ -36,7 +36,7 @@ import java.util.UUID;
  */
 public class SoldierEntity extends PathfinderMob {
 
-    private static final int[] TEAM_COLOR = {0xAA2222, 0x2244AA};
+    private static final int[] TEAM_COLOR = {0x2244AA, 0xAA2222};
 
     /** Synced to clients so the model can animate each attack phase. */
     private static final EntityDataAccessor<Integer> PHASE =
@@ -253,7 +253,7 @@ public class SoldierEntity extends PathfinderMob {
         getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(u.speed);
         setHealth(u.health);
         ItemStack cap = new ItemStack(Items.LEATHER_HELMET);   // team-coloured cap identifies sides at a glance
-        cap.set(DataComponents.DYED_COLOR, new DyedItemColor(TEAM_COLOR[Math.floorMod(team, TEAM_COLOR.length)], false));
+        cap.set(DataComponents.DYED_COLOR, new DyedItemColor(TEAM_COLOR[team == 1 ? 1 : 0], false));
         setItemSlot(EquipmentSlot.HEAD, cap);
         setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(u.mainHand));
         if (u.offHand != null) setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(u.offHand));
