@@ -17,6 +17,7 @@ import net.neoforged.fml.ModList;
  */
 public enum Kit {
     VANILLA("Vanilla", null, false),
+    KCC_LEVY("KCC Levy", "kingdom_come_combat", false),
     MEDIEVAL_ARMS("Medieval Arms", "medievalarms", false),
     KNIGHTS("Epic Knights", "magistuarmory", false),
     KNIGHTS_HELM("Epic Knights + helms", "magistuarmory", true),
@@ -72,8 +73,15 @@ public enum Kit {
         boolean ek = modId != null && modId.equals("magistuarmory");
         boolean dark = "darkagesarmory".equals(modId), slav = "slavicarmory".equals(modId);
         boolean medieval = "medievalarms".equals(modId);
+        boolean kcc = "kingdom_come_combat".equals(modId);
         switch (slot) {
             case "main":
+                if (kcc) return switch (u) {
+                    case SWORDSMAN -> ns("kingdom_come_combat", "wooden_longsword");
+                    case SHIELDMAN -> ns("kingdom_come_combat", "copper_fighting_mace");
+                    case SPEARMAN -> cat(ns("medievalarms", "spear"), ns("kingdom_come_combat", "copper_poleaxe"));
+                    case PIKEMAN -> ns("kingdom_come_combat", "copper_poleaxe");
+                };
                 if (medieval) return switch (u) {
                     case SWORDSMAN -> ns("medievalarms", "longsword");
                     case SHIELDMAN -> ns("medievalarms", "mace");
@@ -87,6 +95,8 @@ public enum Kit {
                     case PIKEMAN -> ek("iron_pike");
                 };
             case "off":
+                if (kcc) return u == UnitType.SHIELDMAN
+                        ? ns("kingdom_come_combat", "medium_shield") : new String[0];
                 return u == UnitType.SHIELDMAN
                         ? (ek ? ek("iron_heatershield", "iron_kiteshield", "iron_roundshield") : ek("iron_roundshield", "iron_heatershield"))
                         : new String[0];
@@ -101,7 +111,7 @@ public enum Kit {
                 };
             }
             case "chest":
-                if (medieval) return new String[0];
+                if (kcc || medieval) return new String[0];
                 if (dark) return ns("darkagesarmory", "byrnie_chestplate");
                 if (slav) return ns("slavicarmory", "lamellar_mail_chestplate", "rus_chainmail_chestplate");
                 return switch (u) {
@@ -110,14 +120,14 @@ public enum Kit {
                     default -> ek("chainmail_chestplate");
                 };
             case "legs":
-                if (medieval || dark || slav) return new String[0];
+                if (kcc || medieval || dark || slav) return new String[0];
                 return switch (u) {
                     case SHIELDMAN -> ek("platemail_leggings");
                     case PIKEMAN -> ek("gothic_leggings", "platemail_leggings");
                     default -> ek("chainmail_leggings");
                 };
             default: // feet
-                if (medieval) return new String[0];
+                if (kcc || medieval) return new String[0];
                 if (dark) return ns("darkagesarmory", "byrnie_boots");
                 if (slav) return ns("slavicarmory", "lamellar_mail_boots", "rus_chainmail_boots");
                 return switch (u) {
