@@ -12,9 +12,9 @@ import java.util.Locale;
 public enum UnitType {
     //          name         role           hp  speed dmg  reach int  main            off           chest                    legs                       shield antiCav
     SWORDSMAN("Swordsman", Role.INFANTRY, 20, 0.26, 1.0, 2.2, 16, Items.IRON_SWORD, null, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, false, 0),
-    SHIELDMAN("Shieldman", Role.INFANTRY, 26, 0.22, 0.9, 2.2, 20, Items.IRON_SWORD, Items.SHIELD, Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, true, 0),
+    SHIELDMAN("Shieldman", Role.INFANTRY, 26, 0.22, 0.9, 2.2, 20, Items.IRON_SWORD, Items.SHIELD, Items.CHAINMAIL_CHESTPLATE, Items.LEATHER_LEGGINGS, true, 0),
     SPEARMAN("Spearman", Role.INFANTRY, 20, 0.25, 0.8, 3.0, 22, Items.TRIDENT, null, Items.CHAINMAIL_CHESTPLATE, null, false, 2.5),
-    PIKEMAN("Pikeman", Role.INFANTRY, 22, 0.21, 0.8, 3.8, 28, Items.TRIDENT, null, Items.IRON_CHESTPLATE, Items.CHAINMAIL_LEGGINGS, false, 3.0);
+    PIKEMAN("Pikeman", Role.INFANTRY, 22, 0.21, 0.8, 3.8, 28, Items.TRIDENT, null, Items.CHAINMAIL_CHESTPLATE, Items.CHAINMAIL_LEGGINGS, false, 3.0);
 
     public enum Role { INFANTRY, RANGED, CAVALRY, SIEGE }
 
