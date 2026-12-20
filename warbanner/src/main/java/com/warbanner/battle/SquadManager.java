@@ -69,7 +69,8 @@ public class SquadManager {
             s.setYHeadRot(yaw);
             s.setYBodyRot(yaw);
             s.applyUnit(unit, team);
-            SoldierProfiles.onRecruited(level.getServer(), s, unit, owner);   // name + persistent profile (owned recruits only)
+            squad.kit.apply(s, unit);
+            SoldierProfiles.onCreated(level.getServer(), s, unit, owner);   // every soldier gets a persistent identity
             squad.members.add(s.getUUID());
             SOLDIERS.add(s.getUUID());
             level.addFreshEntity(s);
