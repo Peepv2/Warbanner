@@ -51,7 +51,8 @@ public final class ArmyCommands {
                                                 Arrays.stream(Kit.values()).filter(Kit::available)
                                                         .map(k -> k.name().toLowerCase()), builder))
                                         .executes(ArmyCommands::setKit))))
-                .then(Commands.literal("list").executes(ArmyCommands::list)));
+                .then(Commands.literal("list").executes(ArmyCommands::list))
+                .then(Commands.literal("roster").executes(ArmyCommands::roster)));
     }
 
     private static int recruit(CommandContext<CommandSourceStack> context, Formation formation, UnitType unit) {
@@ -97,6 +98,31 @@ public final class ArmyCommands {
         ArmySavedData.capture(player.getServer(), SquadManager.all());
         player.sendSystemMessage(Component.literal("Squad #" + squadId + " equipped with " + kit.label + "."));
         return 1;
+    }
+
+    /** Names, tiers, experience and kills of the player's soldiers (read-only for now). */
+    private static int roster(CommandContext<CommandSourceStack> context) {
+        ServerPlayer player = (ServerPlayer) context.getSource().getEntity();
+        var profiles = ProfileSavedData.get(player.getServer()).ownedBy(player.getUUID());
+        if (profiles.isEmpty()) {
+            player.sendSystemMessage(Component.literal("You have no recruited soldiers yet."));
+            return 0;
+        }
+        int alive = 0, dead = 0, shown = 0;
+        for (SoldierProfile p : profiles) {
+            if (p.alive) alive++; else dead++;
+        }
+        for (SoldierProfile p : profiles) {
+            if (!p.alive || shown >= 25) continue;
+            int squadId = 0;
+            for (Squad s : SquadManager.all()) if (s.members.contains(p.id)) { squadId = s.id; break; }
+            player.sendSystemMessage(Component.literal(p.name + " — " + p.title() + ", " + p.xp + " xp, "
+                    + p.kills + " kills" + (squadId > 0 ? ", squad #" + squadId : "")));
+            shown++;
+        }
+        if (alive > shown) player.sendSystemMessage(Component.literal("... and " + (alive - shown) + " more."));
+        player.sendSystemMessage(Component.literal("Roster: " + alive + " serving, " + dead + " fallen."));
+        return alive;
     }
 
     private static int list(CommandContext<CommandSourceStack> context) {

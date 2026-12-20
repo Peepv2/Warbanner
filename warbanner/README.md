@@ -157,3 +157,21 @@ the tag before changing formation, slot, movement-order or targeting code:
   attacked, the foe guards behind a shield, the foe is tired, or he has just charged. 8 s cooldown, costs stamina.
 - Small human touches: each man reacts to a new order after 0 to 8 ticks, walks at his own pace (+/-6 percent), and
   idle men glance around now and then. All tunable in SoldierEntity / OrderHandler.
+
+## Soldier profiles (milestone: persistent identity, step 1)
+
+Status: compiles in CI only if the branch builds; **not tested in-game**.
+
+- Every soldier recruited by a player gets a persistent `SoldierProfile` (name, role, tier, xp, kills, alive/dead) stored in
+  its own saved data (`warbanner_profiles`, versioned), keyed by the soldier entity's UUID. Test spawns (`/battle spawn`,
+  no owner) get none.
+- The soldier's custom name is set from the profile (Minecraft saves it with the entity). A soldier loaded from disk is
+  reconnected to his profile in `ArmySavedData.applyLoadedSoldiers`.
+- Experience: +12 xp per kill. Tiers by xp: Levy (0), Trained (40), Professional (120), Veteran (300); the role never changes.
+  xp feeds the existing `veterancy` value (0..1, reaches 1.0 at 400 xp) that Morale already reads for panic resistance and
+  leadership. No combat numbers change.
+- Deaths are recorded (`alive=false`, time of death); the profile is kept.
+- `/army roster` lists serving soldiers (name, tier, xp, kills, squad) and counts the fallen.
+
+Known gaps: profiles of soldiers that desert or are removed by `/battle clear` are not pruned; names are code constants
+(not data-driven yet); no UI beyond the command; the persistence bridge into SquadManager is still a mixin.

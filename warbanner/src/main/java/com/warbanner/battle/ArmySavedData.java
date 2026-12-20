@@ -134,6 +134,7 @@ public final class ArmySavedData extends SavedData {
                     soldier.squadId = squad.id;
                     soldier.hold = squad.hold;
                     soldier.pace = squad.pace;
+                    if (!soldier.profileApplied) SoldierProfiles.ensureForSquad(server, soldier, squad);
                 }
             }
         }

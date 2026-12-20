@@ -90,6 +90,7 @@ public class SoldierEntity extends PathfinderMob {
     public int lastFlankShock;             // tickCount of the last morale hit for being hit from behind / the side
     /** 0..1 experience hook: veterans resist panic and are better leaders. Nothing awards it yet (future stage). */
     public float veterancy = 0f;
+    public boolean profileApplied;         // runtime only: profile name/veterancy already attached since this entity loaded
     public boolean underAttack;            // an enemy is engaging this man (refreshed each squad update)
     public SoldierEntity recentAttacker;    // last enemy soldier to land a hit; tactical AI uses this to react
     public int lastAttackedTick = -1000;
