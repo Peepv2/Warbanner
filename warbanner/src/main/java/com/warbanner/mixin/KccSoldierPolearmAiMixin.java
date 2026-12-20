@@ -73,8 +73,8 @@ public abstract class KccSoldierPolearmAiMixin {
             require = 1
     )
     private static double warbanner$usePolearmReachForAttackGate(
-            HumanoidCombatAiProfile profile,
-            Mob mob
+            Mob mob,
+            HumanoidCombatAiProfile profile
     ) {
         if (warbanner$isPolearmSoldier(mob)) {
             return ((SoldierEntity) mob).unit.reach;
