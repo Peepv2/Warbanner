@@ -1,9 +1,21 @@
 {
   "replace": false,
   "values": [
-    "medievalarms:longsword",
-    "magistuarmory:iron_bastardsword",
-    "magistuarmory:iron_shortsword",
-    "magistuarmory:iron_katzbalger"
+    {
+      "id": "medievalarms:longsword",
+      "required": false
+    },
+    {
+      "id": "magistuarmory:iron_bastardsword",
+      "required": false
+    },
+    {
+      "id": "magistuarmory:iron_shortsword",
+      "required": false
+    },
+    {
+      "id": "magistuarmory:iron_katzbalger",
+      "required": false
+    }
   ]
 }
