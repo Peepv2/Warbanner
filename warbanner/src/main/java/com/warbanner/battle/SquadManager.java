@@ -921,6 +921,7 @@ public class SquadManager {
             for (SoldierEntity s : mine) {
                 if (s.assistTarget != null) s.slotIndex = -1;
                 s.assistTarget = null;
+                s.routPursuit = false;
                 s.assistVia = null;
             }
         }
