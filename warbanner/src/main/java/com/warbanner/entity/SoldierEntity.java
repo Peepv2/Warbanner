@@ -55,6 +55,7 @@ public class SoldierEntity extends PathfinderMob {
     public static final double KCC_ATTACK_DISTANCE = 2.2;
     /** How far a holding man may step out of his place to strike someone who is attacking him. */
     public static final double HOLD_COUNTER_LEASH = 1.1;
+    private static final double POLEARM_LANE_DRIFT_RATIO = 0.65;
     public static final int OVERHEAD = 0, SLASH_RIGHT = 1, SLASH_LEFT = 2, THRUST = 3;
 
     public UnitType unit = UnitType.SWORDSMAN;
@@ -423,8 +424,9 @@ public class SoldierEntity extends PathfinderMob {
         Vec3 candidate = position().add(-ux * retreat, 0.0, -uz * retreat);
         double sx = candidate.x - slot.x, sz = candidate.z - slot.z;
         double slotDrift = Math.sqrt(sx * sx + sz * sz);
-        if (slotDrift > 1.15) {
-            double scale = 1.15 / slotDrift;
+        double maxSlotDrift = polearmSlotDriftLimit();
+        if (slotDrift > maxSlotDrift) {
+            double scale = maxSlotDrift / slotDrift;
             candidate = new Vec3(slot.x + sx * scale, candidate.y, slot.z + sz * scale);
         }
         Vec3 delta = candidate.subtract(position());
@@ -443,6 +445,14 @@ public class SoldierEntity extends PathfinderMob {
                 ? Math.min(HOLD_COUNTER_LEASH, roleLeash) : Math.min(0.2, roleLeash);
         double paceLeash = tired ? Math.min(pace.leash, 0.9) : pace.leash;
         return Math.min(paceLeash, roleLeash);
+    }
+
+    /**
+     * Polearm attack lanes need enough room to recover their weapon distance after KCC's attack lunge.
+     * Keep the adjustment relative to the assigned slot so soldiers do not drift indefinitely.
+     */
+    private double polearmSlotDriftLimit() {
+        return Math.max(leash(), unit.reach * POLEARM_LANE_DRIFT_RATIO);
     }
 
     private void updateShield() {
@@ -553,7 +563,8 @@ public class SoldierEntity extends PathfinderMob {
                 double laneZ = t.getZ() + Math.sin(laneAngle) * desired;
                 double offsetX = laneX - slot.x, offsetZ = laneZ - slot.z;
                 double offset = Math.sqrt(offsetX * offsetX + offsetZ * offsetZ);
-                double maxOffset = leash();
+                double maxOffset = unit == UnitType.SPEARMAN || unit == UnitType.PIKEMAN
+                        ? polearmSlotDriftLimit() : leash();
                 if (offset > maxOffset && offset > 1.0e-4) {
                     laneX = slot.x + offsetX / offset * maxOffset;
                     laneZ = slot.z + offsetZ / offset * maxOffset;
