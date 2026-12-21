@@ -7,9 +7,10 @@
   "mixins": [
     "KccCombatModeMixin",
     "KccSoldierExhaustionMixin",
+    "KccStaminaStateAccessor",
+    "KccSoldierStaminaRecoveryMixin",
     "KccSoldierArmorBreakMixin",
     "KccSoldierAggressiveRetreatMixin",
-    "KccSoldierPolearmAiMixin",
     "KccSoldierRoleProfileMixin",
     "KccSoldierAttackCoordinatorMixin",
     "KccSoldierAttackFlowMixin",

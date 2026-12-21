@@ -225,6 +225,24 @@ public class SquadManager {
         return (float) Mth.clamp(Math.toDegrees(0.9 * perUpdate / half), 2.0, 12.0);
     }
 
+    /** Rotate the slot grid around the soldiers' centre, not around the front-rank anchor. */
+    private static void rotateAnchorAroundCentroid(Squad sq, float nextYaw) {
+        float delta = Mth.wrapDegrees(nextYaw - sq.yaw);
+        if (Math.abs(delta) < 0.001f) {
+            sq.yaw = nextYaw;
+            return;
+        }
+        if (sq.centroid != null) {
+            double radians = delta * Mth.DEG_TO_RAD;
+            double cos = Math.cos(radians), sin = Math.sin(radians);
+            double dx = sq.anchor.x - sq.centroid.x;
+            double dz = sq.anchor.z - sq.centroid.z;
+            sq.anchor = new Vec3(sq.centroid.x + dx * cos - dz * sin, sq.anchor.y,
+                    sq.centroid.z + dx * sin + dz * cos);
+        }
+        sq.yaw = nextYaw;
+    }
+
     /** Clears cached marching state whenever a goal is cancelled or completed. */
     static void clearFormationRoute(Squad sq) {
         sq.formationPath = null;
@@ -321,13 +339,24 @@ public class SquadManager {
 
             // All nearby hostiles still affect morale and routing.
             List<SoldierEntity> threats = new ArrayList<>();
+            List<SoldierEntity> routedEnemies = new ArrayList<>();
             for (Squad o : SQUADS.values()) {
                 if (o.team == sq.team || o.dimension != sq.dimension || o.centroid == null) continue;
                 List<SoldierEntity> ol = alive.get(o);
                 if (ol == null) continue;
                 boolean squadNearby = o.centroid.subtract(sq.centroid).horizontalDistanceSqr() <= 30.0 * 30.0;
                 for (SoldierEntity enemy : ol) {
-                    if (enemy.routing) continue;
+                    if (enemy.routing) {
+                        boolean closeEnoughToPursue = false;
+                        for (SoldierEntity own : mine) {
+                            if (!own.routing && own.distanceToSqr(enemy) <= 16.0 * 16.0) {
+                                closeEnoughToPursue = true;
+                                break;
+                            }
+                        }
+                        if (closeEnoughToPursue) routedEnemies.add(enemy);
+                        continue;
+                    }
                     // A squad can stretch far beyond its centroid during a flank, chase, or retreat.
                     // Keep its nearby soldiers in this formation's threat picture even when the
                     // enemy squad's average position is outside the normal scan radius.
@@ -434,10 +463,11 @@ public class SquadManager {
             if (!sq.hold && !sq.engaged && !sq.moveOrderActive && sq.goal == null) {
                 float heading = TacticalAI.threatHeading(sq, threats, sq.centroid);
                 if (!Float.isNaN(heading) && Math.abs(Mth.wrapDegrees(heading - sq.yaw)) > 55f)
-                    sq.yaw = Mth.approachDegrees(sq.yaw, heading, Math.min(4f, turnRate(sq, mine.size(), eff)));
+                    rotateAnchorAroundCentroid(sq,
+                            Mth.approachDegrees(sq.yaw, heading, Math.min(4f, turnRate(sq, mine.size(), eff))));
             }
 
-            holdRanks(level, sq, mine, combatThreats, ctx, eff, avgStamina);
+            holdRanks(level, sq, mine, combatThreats, routedEnemies, ctx, eff, avgStamina);
             drainStamina(mine);
             ShieldPush.update(sq, mine, level);
         }
@@ -612,6 +642,10 @@ public class SquadManager {
         for (SoldierEntity s : mine) {
             if (s.pace.drain <= 0) continue;
             if (s.getDeltaMovement().horizontalDistanceSqr() < 0.0036) continue;   // standing / locked in melee
+            // KCC owns the combat stamina pool. Stop charging/running formation drain once a
+            // soldier has a valid nearby opponent so he reaches the actual exchange with stamina.
+            if (WarBanner.kingdomCombat() && s.combatTarget != null && s.combatTarget.isAlive()
+                    && s.distanceToSqr(s.combatTarget) <= 36.0) continue;
             SoldierStamina.drain(s, s.pace.drain * UPDATE_TICKS);
         }
     }
@@ -644,7 +678,7 @@ public class SquadManager {
         // forcing outside soldiers to run around their places and sometimes spin the line.
         // Marching toward an enemy the line faces him as it goes; a plain move order keeps its facing until it arrives.
         if (sq.attackTarget != 0 && wantsYaw && Math.abs(Mth.wrapDegrees(sq.goalYaw - sq.yaw)) > 2f)
-            sq.yaw = Mth.approachDegrees(sq.yaw, sq.goalYaw, rate);
+            rotateAnchorAroundCentroid(sq, Mth.approachDegrees(sq.yaw, sq.goalYaw, rate));
 
         long lagging = mine.stream().filter(s -> s.assistTarget == null && s.slot != null
                 && s.distanceToSqr(s.slot) > tetherDist(pace) * tetherDist(pace)).count();
@@ -833,12 +867,11 @@ public class SquadManager {
         if (!sq.engaged || sq.engagedTarget != tsq.id) {  // lock the front's bearing for this engagement
             sq.engaged = true;
             sq.engagedTarget = tsq.id;
-            sq.yaw = wanted;
-            double fx0 = -Math.sin(wanted * Mth.DEG_TO_RAD), fz0 = Math.cos(wanted * Mth.DEG_TO_RAD);
-            double front = 0;
-            for (SoldierEntity s : mine)
-                front = Math.max(front, (s.getX() - sq.centroid.x) * fx0 + (s.getZ() - sq.centroid.z) * fz0);
-            sq.anchor = groundAt(level, sq.centroid.add(fx0 * front, 0, fz0 * front));
+            sq.goalYaw = wanted;
+        }
+        if (!sq.hold && !sq.yielding) {
+            float nextYaw = Mth.approachDegrees(sq.yaw, sq.goalYaw, Math.min(4.0f, turnRate(sq, mine.size(), pace)));
+            rotateAnchorAroundCentroid(sq, nextYaw);
         }
         if (sq.hold || sq.yielding) return;
 
@@ -870,7 +903,7 @@ public class SquadManager {
      * strike whoever they can reach; the ones left with nothing to hit may peel off to help (see TacticalAI).
      */
     private static void holdRanks(ServerLevel level, Squad sq, List<SoldierEntity> mine, List<SoldierEntity> threats,
-                                  TacticalAI.Context ctx, Pace pace, float avgStamina) {
+                                   List<SoldierEntity> routedEnemies, TacticalAI.Context ctx, Pace pace, float avgStamina) {
         UnaryOperator<Vec3> ground = p -> groundAt(level, p);
         double ratio = threats.isEmpty() ? 99.0 : (double) mine.size() / threats.size();
         for (SoldierEntity s : mine) {
@@ -888,6 +921,7 @@ public class SquadManager {
             for (SoldierEntity s : mine) {
                 if (s.assistTarget != null) s.slotIndex = -1;
                 s.assistTarget = null;
+                s.routPursuit = false;
                 s.assistVia = null;
             }
         }
@@ -932,17 +966,10 @@ public class SquadManager {
                         : threats;
             SoldierEntity best = TacticalAI.pickDirect(s, p, immediateThreats, ctx, ratio,
                     sq.regrouping || sq.moveOrderActive);
-            // A reserve holding an active line should watch the nearest enemy, not keep
-            // staring at the squad's old locked bearing while his neighbours fight.
-            if (best == null && sq.engaged && !sq.regrouping && !sq.moveOrderActive && !threats.isEmpty()) {
-                SoldierEntity facingThreat = nearestTo(threats, s.position());
-                if (facingThreat != null)
-                    s.slotYaw = (float) (Mth.atan2(-(facingThreat.getX() - s.getX()),
-                            facingThreat.getZ() - s.getZ()) * Mth.RAD_TO_DEG);
-            }
             if (sq.regrouping) {
                 if (s.assistTarget != null) s.slotIndex = -1;
                 s.assistTarget = null;
+                s.routPursuit = false;
                 s.assistVia = null;
             }
             boolean peelForSupport = !sq.regrouping && !sq.moveOrderActive
@@ -968,8 +995,12 @@ public class SquadManager {
             drive(s, p);
         }
 
-        if (!sq.regrouping && !sq.moveOrderActive)
-            TacticalAI.startAssists(sq, idle, supportOnly, threats, ctx, pace, avgStamina, free.size(), mine.size(), ratio * ContactLine.assistMultiplier(sq), ground);
+        if (!sq.regrouping && !sq.moveOrderActive) {
+            int pursuing = TacticalAI.startRoutPursuits(sq, idle, supportOnly, routedEnemies, ctx,
+                    free.size(), mine.size(), ground);
+            TacticalAI.startAssists(sq, idle, supportOnly, threats, ctx, pace, avgStamina,
+                    free.size() + pursuing, mine.size(), ratio * ContactLine.assistMultiplier(sq), ground);
+        }
         for (SoldierEntity s : mine) if (s.assistTarget != null) { drive(s, s.slot); s.idleTicks = 0; s.reposition = false; assisting++; }
         sq.fightN = fighting; sq.idleN = idling; sq.assistN = assisting;
         sq.settled = allSettled;

@@ -55,6 +55,7 @@ public class SoldierEntity extends PathfinderMob {
     public static final double KCC_ATTACK_DISTANCE = 2.2;
     /** How far a holding man may step out of his place to strike someone who is attacking him. */
     public static final double HOLD_COUNTER_LEASH = 1.1;
+    private static final double POLEARM_LANE_DRIFT_RATIO = 0.65;
     public static final int OVERHEAD = 0, SLASH_RIGHT = 1, SLASH_LEFT = 2, THRUST = 3;
 
     public UnitType unit = UnitType.SWORDSMAN;
@@ -99,12 +100,15 @@ public class SoldierEntity extends PathfinderMob {
     private final float gait = 0.94f + (getUUID().hashCode() & 0xFF) / 255.0f * 0.12f;   // each man walks a touch differently
     private final float formationTurnRate = 3.4f + ((getUUID().hashCode() >>> 8) & 0xFF) / 255.0f * 2.6f; // varied turn pace
     private final float formationTurnAcceleration = 0.22f + ((getUUID().hashCode() >>> 16) & 0xFF) / 255.0f * 0.42f;
+    private final float combatTurnRate = 8.0f + ((getUUID().hashCode() >>> 24) & 0xFF) / 255.0f * 5.0f;
+    private final float headTurnRate = 18.0f + ((getUUID().hashCode() >>> 4) & 0xFF) / 255.0f * 8.0f;
     private float formationTurnVelocity;
     private final int lookPhase = getUUID().hashCode() & 0x3FF;                  // offset for idle head glances
     public boolean reposition;             // out of a fight: walk straight to the slot without turning to face the way he walks
     public int idleTicks;                  // ticks spent in an engaged squad with nothing to hit
     public int slotIndex = -1;             // which formation slot he held last update (keeps ranks stable)
     public LivingEntity assistTarget;      // foe he left the line to help against, null = holding his slot
+    public boolean routPursuit;             // a limited reserve assignment that follows a fleeing enemy
     public double assistBearing;           // world-space direction from the foe to his spot (fixed, so he does not orbit a turning foe)
     public double assistAngle;             // where around that foe he stands (0 = in front of the foe, PI = behind)
     public int stareTicks;                 // ticks spent at his post but short of his foe
@@ -397,27 +401,35 @@ public class SoldierEntity extends PathfinderMob {
         return WarBanner.kingdomCombat() ? Math.max(u.combatSpacing, u.reach * 0.82) : Math.max(1.3, u.reach * 0.85);
     }
 
-    /** Polearm users make a short, deliberate step back when a foe is closing inside their working reach. */
+    /** Centre-to-centre distance at which KCC may start a swing. Polearms use their full reach; everyone else never
+     * gets a gate shorter than his own stand-off (plus a small margin) so he can always swing from where he stands.
+     */
+    public static double attackGate(UnitType u, double kccBase) {
+        if (u == UnitType.SPEARMAN || u == UnitType.PIKEMAN) return u.reach;
+        return Math.max(kccBase, standOff(u) + 0.4);
+    }
+
+    /** Polearm users protect their weapon distance with a controlled backstep instead of following foes into melee. */
     private Vec3 polearmRetreatGoal(LivingEntity target) {
-        if ((unit != UnitType.SPEARMAN && unit != UnitType.PIKEMAN) || routing
-                || reposition || phase() == CombatState.RECOVERY) return null;
+        if ((unit != UnitType.SPEARMAN && unit != UnitType.PIKEMAN) || routing || reposition) return null;
         double dx = target.getX() - getX(), dz = target.getZ() - getZ();
         double distance = Math.sqrt(dx * dx + dz * dz);
-        double preferred = standOff(unit);
-        if (distance < 0.1 || distance > preferred + 0.45) return null;
+        // Hold just inside the preferred attack ring: pikes stay farther out than spears.
+        // The old 2.4/1.9 thresholds let both roles get dragged well inside their useful reach.
+        double minReach = standOff(unit);
+        if (distance < 0.1 || distance >= minReach - 0.15) return null;
+        if (WarBanner.kingdomCombat() && com.warbanner.battle.KccAttackDebug.isAttacking(this)) return null;
         double ux = dx / distance, uz = dz / distance;
         double yaw = yBodyRot * Mth.DEG_TO_RAD;
         double front = ux * -Math.sin(yaw) + uz * Math.cos(yaw);
         if (front < -0.15) return null; // if the enemy has passed the point, turn and fight rather than backing away
-        Vec3 relativeVelocity = target.getDeltaMovement().subtract(getDeltaMovement());
-        double closingSpeed = -(relativeVelocity.x * ux + relativeVelocity.z * uz);
-        if (closingSpeed < 0.015 && distance > preferred - 0.4) return null;
-        double retreat = Mth.clamp(preferred - distance + 0.25, 0.2, 0.9);
+        double retreat = Mth.clamp(minReach - distance + 0.35, 0.2, 1.1);
         Vec3 candidate = position().add(-ux * retreat, 0.0, -uz * retreat);
         double sx = candidate.x - slot.x, sz = candidate.z - slot.z;
         double slotDrift = Math.sqrt(sx * sx + sz * sz);
-        if (slotDrift > 1.15) {
-            double scale = 1.15 / slotDrift;
+        double maxSlotDrift = polearmSlotDriftLimit();
+        if (slotDrift > maxSlotDrift) {
+            double scale = maxSlotDrift / slotDrift;
             candidate = new Vec3(slot.x + sx * scale, candidate.y, slot.z + sz * scale);
         }
         Vec3 delta = candidate.subtract(position());
@@ -436,6 +448,14 @@ public class SoldierEntity extends PathfinderMob {
                 ? Math.min(HOLD_COUNTER_LEASH, roleLeash) : Math.min(0.2, roleLeash);
         double paceLeash = tired ? Math.min(pace.leash, 0.9) : pace.leash;
         return Math.min(paceLeash, roleLeash);
+    }
+
+    /**
+     * Polearm attack lanes need enough room to recover their weapon distance after KCC's attack lunge.
+     * Keep the adjustment relative to the assigned slot so soldiers do not drift indefinitely.
+     */
+    private double polearmSlotDriftLimit() {
+        return Math.max(leash(), unit.reach * POLEARM_LANE_DRIFT_RATIO);
     }
 
     private void updateShield() {
@@ -485,9 +505,13 @@ public class SoldierEntity extends PathfinderMob {
     private void face(LivingEntity t) {
         formationTurnVelocity = 0.0f;
         float yaw = (float) (Mth.atan2(t.getZ() - getZ(), t.getX() - getX()) * Mth.RAD_TO_DEG) - 90f;
-        setYRot(Mth.approachDegrees(getYRot(), yaw, 20f));
-        setYBodyRot(getYRot());
-        setYHeadRot(getYRot());
+        float delta = Math.abs(Mth.wrapDegrees(yaw - getYRot()));
+        float bodyRate = combatTurnRate * (delta > 120.0f ? 0.9f : 1.0f);
+        float bodyYaw = Mth.approachDegrees(getYRot(), yaw, bodyRate);
+        setYRot(bodyYaw);
+        setYBodyRot(bodyYaw);
+        // Let the head pick up the threat before the shoulders finish turning.
+        setYHeadRot(Mth.approachDegrees(getYHeadRot(), yaw, headTurnRate));
     }
 
     @Override
@@ -517,7 +541,10 @@ public class SoldierEntity extends PathfinderMob {
 
         LivingEntity t = combatTarget;
         if (t != null && (!t.isAlive() || t.level() != level())) { combatTarget = null; t = null; }
-        if (assistTarget != null && (!assistTarget.isAlive() || assistTarget.level() != level())) assistTarget = null;
+        if (assistTarget != null && (!assistTarget.isAlive() || assistTarget.level() != level())) {
+            assistTarget = null;
+            routPursuit = false;
+        }
         if (slot == null) return;                      // routing: the squad manager drives us
         if (moveDelay > 0 && combatTarget == null) { moveDelay--; getNavigation().stop(); return; }   // men do not all react in the same tick
 
@@ -534,7 +561,7 @@ public class SoldierEntity extends PathfinderMob {
         if (t != null && !reposition) {
             getLookControl().setLookAt(t, 30f, 30f);
             // Polearms react to a closing enemy instead of blindly accepting a point-blank engagement.
-            Vec3 retreatGoal = phase() == CombatState.RECOVERY || assistVia != null ? null : polearmRetreatGoal(t);
+            Vec3 retreatGoal = assistVia != null ? null : polearmRetreatGoal(t);
             if (retreatGoal != null) {
                 goalX = retreatGoal.x;
                 goalZ = retreatGoal.z;
@@ -546,7 +573,8 @@ public class SoldierEntity extends PathfinderMob {
                 double laneZ = t.getZ() + Math.sin(laneAngle) * desired;
                 double offsetX = laneX - slot.x, offsetZ = laneZ - slot.z;
                 double offset = Math.sqrt(offsetX * offsetX + offsetZ * offsetZ);
-                double maxOffset = leash();
+                double maxOffset = unit == UnitType.SPEARMAN || unit == UnitType.PIKEMAN
+                        ? polearmSlotDriftLimit() : leash();
                 if (offset > maxOffset && offset > 1.0e-4) {
                     laneX = slot.x + offsetX / offset * maxOffset;
                     laneZ = slot.z + offsetZ / offset * maxOffset;
