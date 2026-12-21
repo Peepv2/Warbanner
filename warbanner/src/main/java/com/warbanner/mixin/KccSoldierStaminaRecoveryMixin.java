@@ -25,7 +25,9 @@ public abstract class KccSoldierStaminaRecoveryMixin {
             CallbackInfoReturnable<Boolean> cir
     ) {
         if (!(entity instanceof SoldierEntity) || !Boolean.TRUE.equals(cir.getReturnValue())) return;
-        KccStaminaStateAccessor state = (KccStaminaStateAccessor) (Object) ServerStaminaState.get(entity);
-        state.warbanner$setRegenDelayTicks(WARBANNER_SOLDIER_REGEN_DELAY_TICKS);
+        Object staminaState = ServerStaminaState.get(entity);
+        if (staminaState instanceof KccStaminaStateAccessor state) {
+            state.warbanner$setRegenDelayTicks(WARBANNER_SOLDIER_REGEN_DELAY_TICKS);
+        }
     }
 }
