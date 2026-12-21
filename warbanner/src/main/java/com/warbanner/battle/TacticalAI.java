@@ -636,6 +636,11 @@ final class TacticalAI {
                     tz = foe.getZ() - s.getZ();
                     travelLength = Math.sqrt(tx * tx + tz * tz);
                 }
+                if (travelLength < 0.05) {
+                    tx = 1.0;
+                    tz = 0.0;
+                    travelLength = 1.0;
+                }
                 double radius = Math.min(2.0, Math.max(1.2, s.unit.reach * 0.55));
                 p = ground.apply(new Vec3(foe.getX() - tx / travelLength * radius, foe.getY(),
                         foe.getZ() - tz / travelLength * radius));
@@ -712,7 +717,6 @@ final class TacticalAI {
             s.slotYaw = (float) (Mth.atan2(-(best.getX() - p.x), best.getZ() - p.z) * Mth.RAD_TO_DEG);
             retarget(ctx, s, best, p);
             idle.remove(s);
-            ctx.loads.merge(best.getUUID(), 1, Integer::sum);
             budget--;
             assigned++;
         }
