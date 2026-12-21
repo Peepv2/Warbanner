@@ -612,6 +612,10 @@ public class SquadManager {
         for (SoldierEntity s : mine) {
             if (s.pace.drain <= 0) continue;
             if (s.getDeltaMovement().horizontalDistanceSqr() < 0.0036) continue;   // standing / locked in melee
+            // KCC owns the combat stamina pool. Stop charging/running formation drain once a
+            // soldier has a valid nearby opponent so he reaches the actual exchange with stamina.
+            if (WarBanner.kingdomCombat() && s.combatTarget != null && s.combatTarget.isAlive()
+                    && s.distanceToSqr(s.combatTarget) <= 36.0) continue;
             SoldierStamina.drain(s, s.pace.drain * UPDATE_TICKS);
         }
     }
