@@ -100,12 +100,15 @@ public class SoldierEntity extends PathfinderMob {
     private final float gait = 0.94f + (getUUID().hashCode() & 0xFF) / 255.0f * 0.12f;   // each man walks a touch differently
     private final float formationTurnRate = 3.4f + ((getUUID().hashCode() >>> 8) & 0xFF) / 255.0f * 2.6f; // varied turn pace
     private final float formationTurnAcceleration = 0.22f + ((getUUID().hashCode() >>> 16) & 0xFF) / 255.0f * 0.42f;
+    private final float combatTurnRate = 8.0f + ((getUUID().hashCode() >>> 24) & 0xFF) / 255.0f * 5.0f;
+    private final float headTurnRate = 18.0f + ((getUUID().hashCode() >>> 4) & 0xFF) / 255.0f * 8.0f;
     private float formationTurnVelocity;
     private final int lookPhase = getUUID().hashCode() & 0x3FF;                  // offset for idle head glances
     public boolean reposition;             // out of a fight: walk straight to the slot without turning to face the way he walks
     public int idleTicks;                  // ticks spent in an engaged squad with nothing to hit
     public int slotIndex = -1;             // which formation slot he held last update (keeps ranks stable)
     public LivingEntity assistTarget;      // foe he left the line to help against, null = holding his slot
+    public boolean routPursuit;             // a limited reserve assignment that follows a fleeing enemy
     public double assistBearing;           // world-space direction from the foe to his spot (fixed, so he does not orbit a turning foe)
     public double assistAngle;             // where around that foe he stands (0 = in front of the foe, PI = behind)
     public int stareTicks;                 // ticks spent at his post but short of his foe
@@ -502,9 +505,13 @@ public class SoldierEntity extends PathfinderMob {
     private void face(LivingEntity t) {
         formationTurnVelocity = 0.0f;
         float yaw = (float) (Mth.atan2(t.getZ() - getZ(), t.getX() - getX()) * Mth.RAD_TO_DEG) - 90f;
-        setYRot(Mth.approachDegrees(getYRot(), yaw, 20f));
-        setYBodyRot(getYRot());
-        setYHeadRot(getYRot());
+        float delta = Math.abs(Mth.wrapDegrees(yaw - getYRot()));
+        float bodyRate = combatTurnRate * (delta > 120.0f ? 0.9f : 1.0f);
+        float bodyYaw = Mth.approachDegrees(getYRot(), yaw, bodyRate);
+        setYRot(bodyYaw);
+        setYBodyRot(bodyYaw);
+        // Let the head pick up the threat before the shoulders finish turning.
+        setYHeadRot(Mth.approachDegrees(getYHeadRot(), yaw, headTurnRate));
     }
 
     @Override
@@ -534,7 +541,10 @@ public class SoldierEntity extends PathfinderMob {
 
         LivingEntity t = combatTarget;
         if (t != null && (!t.isAlive() || t.level() != level())) { combatTarget = null; t = null; }
-        if (assistTarget != null && (!assistTarget.isAlive() || assistTarget.level() != level())) assistTarget = null;
+        if (assistTarget != null && (!assistTarget.isAlive() || assistTarget.level() != level())) {
+            assistTarget = null;
+            routPursuit = false;
+        }
         if (slot == null) return;                      // routing: the squad manager drives us
         if (moveDelay > 0 && combatTarget == null) { moveDelay--; getNavigation().stop(); return; }   // men do not all react in the same tick
 
