@@ -672,7 +672,7 @@ final class TacticalAI {
         if (budget <= 0) return 0;
 
         List<SoldierEntity> order = new ArrayList<>(idle);
-        order.sort(Comparator.comparingDouble(s -> routers.stream()
+        order.sort(Comparator.comparingDouble((SoldierEntity s) -> routers.stream()
                 .filter(r -> r.isAlive() && r.routing)
                 .mapToDouble(s::distanceToSqr).min().orElse(Double.MAX_VALUE)));
 
