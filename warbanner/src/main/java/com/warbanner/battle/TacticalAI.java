@@ -23,6 +23,9 @@ final class TacticalAI {
     static final int MAX_NEW_ASSISTS = 6;       // per squad per update, so a line never empties in one go
     static final int STARE_LIMIT = 40;          // ticks standing short of a foe before he picks someone else
     static final int AVOID_TICKS = 100;
+    static final int MAX_NEW_ROUT_PURSUITS = 4;
+    static final double ROUT_PURSUIT_ACQUIRE_RANGE = 16.0;
+    static final double ROUT_PURSUIT_RELEASE_RANGE = 32.0;
     static final float ASSIST_MIN_STAMINA = 0.25f, ASSIST_DROP_STAMINA = 0.12f;
 
     private TacticalAI() {}
@@ -390,6 +393,7 @@ final class TacticalAI {
             s.avoidTarget = s.combatTarget.getUUID();
             s.avoidUntil = s.tickCount + AVOID_TICKS;
             s.assistTarget = null;
+            s.routPursuit = false;
             s.assistVia = null;
             s.assistViaUntil = 0;
             retarget(ctx, s, null);
@@ -574,15 +578,19 @@ final class TacticalAI {
         List<SoldierEntity> free = new ArrayList<>();
         for (SoldierEntity s : mine) {
             if (s.assistTarget == null) continue;
+            boolean routPursuit = s.routPursuit;
             boolean ok = !isPolearm(s.unit) && s.assistTarget instanceof SoldierEntity foe && foe.isAlive()
-                    && foe.level() == s.level() && foe.team != s.team
-                    && (sq.attackTarget == 0 || foe.squadId == sq.attackTarget || defendingAlly(s, foe, ctx))
-                    && (!sq.hold || defendingAlly(s, foe, ctx)) && !sq.routed && s.staminaFrac >= ASSIST_DROP_STAMINA
-                    && s.phase() != CombatState.STAGGERED
-                    && s.distanceToSqr(foe) <= sq(pace.assistRadius * 2.0 + 6.0)
-                    && !blocked(s, foe) && !behindIntactFormation(s, foe);
+                    && foe.level() == s.level() && foe.team != s.team && !sq.routed
+                    && s.staminaFrac >= ASSIST_DROP_STAMINA && s.phase() != CombatState.STAGGERED
+                    && (routPursuit
+                        ? foe.routing && !sq.hold && s.distanceToSqr(foe) <= sq(ROUT_PURSUIT_RELEASE_RANGE)
+                        : (sq.attackTarget == 0 || foe.squadId == sq.attackTarget || defendingAlly(s, foe, ctx))
+                            && (!sq.hold || defendingAlly(s, foe, ctx))
+                            && s.distanceToSqr(foe) <= sq(pace.assistRadius * 2.0 + 6.0)
+                            && !blocked(s, foe) && !behindIntactFormation(s, foe));
             if (!ok) {
                 s.assistTarget = null;
+                s.routPursuit = false;
                 s.assistVia = null;
                 s.slotIndex = -1; // re-match him into the formed ranks when he returns
                 continue;
@@ -593,6 +601,7 @@ final class TacticalAI {
             if (hitBy != null && hitBy != foe && isRecentAttacker(s, hitBy)) {
                 foe = hitBy;
                 s.assistTarget = foe;
+                s.routPursuit = false;
                 s.assistAngle = pickAngle(s, foe, ctx, true);
                 Vec3 pick = ringAt(foe, s.assistAngle, ringRadius(s));
                 s.assistBearing = Math.atan2(pick.z - foe.getZ(), pick.x - foe.getX());
@@ -610,13 +619,104 @@ final class TacticalAI {
                     if (s.assistVia != null) s.assistViaUntil = s.tickCount + 100;
                 }
             }
-            Vec3 p = s.assistVia != null ? s.assistVia : ground.apply(ringWorld(foe, s.assistBearing, ringRadius(s)));
+            Vec3 p;
+            if (s.assistVia != null) {
+                p = s.assistVia;
+            } else if (s.routPursuit) {
+                Vec3 travel = foe.getDeltaMovement();
+                double tx = travel.x, tz = travel.z;
+                double travelLength = Math.sqrt(tx * tx + tz * tz);
+                if (travelLength < 0.05 && foe.fleeGoal != null) {
+                    tx = foe.fleeGoal.x - foe.getX();
+                    tz = foe.fleeGoal.z - foe.getZ();
+                    travelLength = Math.sqrt(tx * tx + tz * tz);
+                }
+                if (travelLength < 0.05) {
+                    tx = foe.getX() - s.getX();
+                    tz = foe.getZ() - s.getZ();
+                    travelLength = Math.sqrt(tx * tx + tz * tz);
+                }
+                double radius = Math.min(2.0, Math.max(1.2, s.unit.reach * 0.55));
+                p = ground.apply(new Vec3(foe.getX() - tx / travelLength * radius, foe.getY(),
+                        foe.getZ() - tz / travelLength * radius));
+                s.assistBearing = Math.atan2(p.z - foe.getZ(), p.x - foe.getX());
+            } else {
+                p = ground.apply(ringWorld(foe, s.assistBearing, ringRadius(s)));
+            }
             s.slot = p;
             s.slotYaw = (float) (Mth.atan2(-(foe.getX() - p.x), foe.getZ() - p.z) * Mth.RAD_TO_DEG);
             retarget(ctx, s, foe, p);
             free.add(s);
         }
         return free;
+    }
+
+    /**
+     * Sends only a small reserve after nearby routers. The rest of the line stays committed to the battle instead of
+     * turning the rout into an uncontrolled chase.
+     */
+    static int startRoutPursuits(Squad sq, List<SoldierEntity> idle, Set<UUID> supportOnly,
+                                 List<SoldierEntity> routers, Context ctx, int alreadyFree, int squadSize,
+                                 UnaryOperator<Vec3> ground) {
+        if (sq.routed || sq.hold || sq.regrouping || sq.moveOrderActive || routers.isEmpty() || idle.isEmpty())
+            return 0;
+
+        int pursuitCap = Math.min(MAX_NEW_ROUT_PURSUITS, Math.max(1, (int) Math.ceil(squadSize * 0.08)));
+        int freeCap = Math.max(1, squadSize / 3);
+        int budget = Math.min(pursuitCap, Math.max(0, freeCap - alreadyFree));
+        if (budget <= 0) return 0;
+
+        List<SoldierEntity> order = new ArrayList<>(idle);
+        order.sort(Comparator.comparingDouble(s -> routers.stream()
+                .filter(r -> r.isAlive() && r.routing)
+                .mapToDouble(s::distanceToSqr).min().orElse(Double.MAX_VALUE)));
+
+        int assigned = 0;
+        double acquireSq = sq(ROUT_PURSUIT_ACQUIRE_RANGE);
+        for (SoldierEntity s : order) {
+            if (budget <= 0) break;
+            if (supportOnly.contains(s.getUUID()) || isPolearm(s.unit) || s.staminaFrac < ASSIST_MIN_STAMINA
+                    || s.morale < 30 || s.tickCount < s.recoverUntil || s.phase() == CombatState.STAGGERED)
+                continue;
+
+            SoldierEntity best = null;
+            double bestScore = Double.MAX_VALUE;
+            for (SoldierEntity foe : routers) {
+                if (!foe.isAlive() || !foe.routing || foe.level() != s.level()
+                        || (sq.attackTarget != 0 && foe.squadId != sq.attackTarget)) continue;
+                double distanceSq = s.distanceToSqr(foe);
+                if (distanceSq > acquireSq) continue;
+                int load = ctx.loads.getOrDefault(foe.getUUID(), 0);
+                if (load >= 2) continue;
+                double score = Math.sqrt(distanceSq) + load * 3.0;
+                if (score < bestScore) { bestScore = score; best = foe; }
+            }
+            if (best == null) continue;
+
+            releaseLane(ctx, s);
+            s.assistTarget = best;
+            s.routPursuit = true;
+            s.assistVia = null;
+            s.assistViaUntil = s.tickCount + 200;
+            s.slotIndex = -1;
+
+            double dx = s.getX() - best.getX(), dz = s.getZ() - best.getZ();
+            if (dx * dx + dz * dz < 1.0e-4) {
+                double angle = (s.getUUID().hashCode() & 0xFFFF) * (Math.PI * 2.0 / 65536.0);
+                dx = Math.cos(angle);
+                dz = Math.sin(angle);
+            }
+            s.assistBearing = Math.atan2(dz, dx);
+            Vec3 p = ground.apply(ringWorld(best, s.assistBearing, ringRadius(s)));
+            s.slot = p;
+            s.slotYaw = (float) (Mth.atan2(-(best.getX() - p.x), best.getZ() - p.z) * Mth.RAD_TO_DEG);
+            retarget(ctx, s, best, p);
+            idle.remove(s);
+            ctx.loads.merge(best.getUUID(), 1, Integer::sum);
+            budget--;
+            assigned++;
+        }
+        return assigned;
     }
 
     /**
@@ -680,6 +780,7 @@ final class TacticalAI {
             }
             if (best == null) continue;
             s.assistTarget = best;
+            s.routPursuit = false;
             s.slotIndex = -1; // release his old rank slot while he is out supporting
             s.assistAngle = pickAngle(s, best, ctx, edge >= 0.25);
             Vec3 pick = ringAt(best, s.assistAngle, ringRadius(s));
