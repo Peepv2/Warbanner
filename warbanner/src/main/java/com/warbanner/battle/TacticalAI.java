@@ -417,6 +417,9 @@ final class TacticalAI {
                 s.getBoundingBox().inflate(8.0), ally -> ally != s && ally.isAlive() && ally.team == s.team);
         for (SoldierEntity c : threats) {
             boolean urgentAttacker = isRecentAttacker(s, c);
+            // KCC refuses to enter combat beyond six blocks. Do not assign a target outside that
+            // window: it leaves the soldier looking engaged to WarBanner while KCC has no target.
+            if (!c.isAlive() || s.distanceToSqr(c) > sq(6.0)) continue;
             boolean laneBlocked = friendlyBlocksLane(s, c, friendlies);
             // The soldier KCC profile starts attacks at 2.2 blocks; weapon reach alone is insufficient.
             boolean overShoulder = laneBlocked && isPolearm(s.unit)
@@ -481,7 +484,7 @@ final class TacticalAI {
                 && !friendlyBlocksLane(s, current, friendlies)) {
             double currentDistance = Math.sqrt(Math.min(current.distanceToSqr(slotPos), current.distanceToSqr(s)));
             double retainRange = Math.max(near + 3.0, Formation.SPACING * 5.0);
-            if (currentDistance <= retainRange) best = current;
+            if (currentDistance <= retainRange && s.distanceToSqr(current) <= sq(6.0)) best = current;
         }
         return best;
     }
