@@ -3,6 +3,9 @@ package com.warbanner.battle;
 import com.kingdomcomecombat.ai.HumanoidCombatAiProfile;
 import com.kingdomcomecombat.ai.HumanoidCombatAiProfiles;
 import com.kingdomcomecombat.ai.HumanoidCombatAiState;
+import com.kingdomcomecombat.combat.AttackMoveConfig;
+import com.kingdomcomecombat.combat.CombatControlConfig;
+import com.kingdomcomecombat.combat.CombatWeaponUtil;
 import com.kingdomcomecombat.combat.ServerCombatControlState;
 import com.kingdomcomecombat.combat.ServerCombatState;
 import com.kingdomcomecombat.stamina.ServerStaminaState;
@@ -80,6 +83,9 @@ public final class KccAttackDebug {
         double dist = s.distanceTo(t);
         double gate = SoldierEntity.attackGate(s.unit, base.attackDistance());
         boolean enemySoldier = t instanceof SoldierEntity o && o.team != s.team;
+        AttackMoveConfig nextMove = CombatWeaponUtil.resolveAttackMove(s, st.direction);
+        double nextStaminaCost = nextMove == null ? 0.0
+                : nextMove.staminaCost() * CombatControlConfig.MOB_ATTACK_STAMINA_COST_MULTIPLIER;
         String why = "ready";
         if (dist > base.combatEnterDistance()) why = "BLOCKED outside KCC combat distance " + base.combatEnterDistance();
         else if (isAttacking(s)) why = "BLOCKED own attack active";
@@ -89,10 +95,13 @@ public final class KccAttackDebug {
         else if (dist > gate) why = String.format("BLOCKED out of range %.2f > %.2f", dist, gate);
         else if (!enemySoldier && ServerCombatState.getAttack(t.getUUID()) != null) why = "BLOCKED target mid-attack (not exempt)";
         else if (st.stanceSwitchLockTicks > 0) why = "BLOCKED stance lock " + st.stanceSwitchLockTicks;
+        else if (!ServerStaminaState.hasAtLeast(s, nextStaminaCost))
+            why = String.format("BLOCKED insufficient KCC stamina %.1f < %.1f",
+                    ServerStaminaState.getCurrent(s), nextStaminaCost);
         else if (st.decisionTicks > 0) why = "waiting decision timer " + st.decisionTicks;
-        out.add(String.format("%s: %s | dir=%s dist=%.2f gate=%.2f stamina=%.0f targetSwinging=%b",
-                head, why, st.direction, dist, gate, ServerStaminaState.getCurrent(s),
-                ServerCombatState.getAttack(t.getUUID()) != null));
+        out.add(String.format("%s: %s | dir=%s dist=%.2f gate=%.2f stamina=%.1f/%.1f nextCost=%.1f targetSwinging=%b",
+                head, why, st.direction, dist, gate, ServerStaminaState.getCurrent(s), ServerStaminaState.getMax(s),
+                nextStaminaCost, ServerCombatState.getAttack(t.getUUID()) != null));
         return out;
     }
 }
